@@ -14,6 +14,7 @@ describe('post.utils', () => {
         _count: { select: { upVotes: true } },
         upVotes: { where: { userId: 7 }, select: { id: true } },
         reactions: { select: { emoji: true, userId: true } },
+        // Modération : sert à savoir si l'utilisateur a déjà signalé le post.
         reports: { where: { userId: 7 }, select: { id: true } },
       });
     });
