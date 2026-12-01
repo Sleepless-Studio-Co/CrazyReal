@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  HttpException,
   Injectable,
   InternalServerErrorException,
   NotFoundException,
@@ -20,6 +21,9 @@ const USER_SELECT = {
   avatarUrl: true,
   avatarKey: true,
   isPrivate: true,
+  isBanned: true,
+  banReason: true,
+  bannedAt: true,
   createdAt: true,
 } as const;
 
@@ -54,6 +58,12 @@ export class UsersService {
       }
     }
 
+    // Domain exceptions (e.g. NotFoundException from findPublicProfile) must
+    // propagate as-is instead of being remapped to a 500.
+    if (error instanceof HttpException) {
+      throw error;
+    }
+
     throw new InternalServerErrorException('Database operation failed');
   }
 
@@ -74,6 +84,9 @@ export class UsersService {
           avatarUrl: true,
           avatarKey: true,
           isPrivate: true,
+          isBanned: true,
+          banReason: true,
+          bannedAt: true,
           emailVerified: true,
           createdAt: true,
         },
@@ -94,6 +107,9 @@ export class UsersService {
           avatarUrl: true,
           avatarKey: true,
           isPrivate: true,
+          isBanned: true,
+          banReason: true,
+          bannedAt: true,
           emailVerified: true,
           createdAt: true,
         },
@@ -115,6 +131,9 @@ export class UsersService {
           avatarUrl: true,
           avatarKey: true,
           isPrivate: true,
+          isBanned: true,
+          banReason: true,
+          bannedAt: true,
           emailVerified: true,
           createdAt: true,
         },
@@ -135,6 +154,9 @@ export class UsersService {
           avatarUrl: true,
           avatarKey: true,
           isPrivate: true,
+          isBanned: true,
+          banReason: true,
+          bannedAt: true,
           emailVerified: true,
           createdAt: true,
           role: true,

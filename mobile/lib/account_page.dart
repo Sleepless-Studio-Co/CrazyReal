@@ -10,6 +10,7 @@ import 'models/feed_post.dart';
 import 'models/user_streak.dart';
 import 'services/api_exception.dart';
 import 'services/feed_service.dart';
+import 'setting_page.dart';
 import 'widgets/feed_avatar.dart';
 import 'widgets/paper.dart';
 import 'widgets/profile_header.dart';
@@ -563,6 +564,11 @@ class _AccountPageState extends State<AccountPage> {
             icon: const Icon(Icons.refresh),
             tooltip: l10n.refresh,
           ),
+          IconButton(
+            onPressed: _openSettings,
+            icon: const Icon(Icons.settings),
+            tooltip: l10n.settings,
+          ),
         ],
       ),
       body: SafeArea(
@@ -584,6 +590,24 @@ class _AccountPageState extends State<AccountPage> {
                 friendCount: friendCount,
                 streak: streak,
               ),
+      ),
+    );
+  }
+
+  void _openSettings() {
+    // Déconnexion depuis les paramètres : on referme la page poussée pour
+    // que l'AuthGate puisse afficher l'écran de connexion.
+    void closeThen(VoidCallback callback) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      callback();
+    }
+
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingPage(
+          onLoggedOut: () => closeThen(widget.onLoggedOut),
+          onUnauthorized: () => closeThen(widget.onUnauthorized),
+        ),
       ),
     );
   }
