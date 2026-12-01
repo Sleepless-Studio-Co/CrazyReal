@@ -11,8 +11,9 @@ import 'theme_notifier.dart';
 import 'home_page.dart';
 import 'friend_page.dart';
 import 'new_post_page.dart';
-import 'setting_page.dart';
+import 'map_page.dart';
 import 'account_page.dart';
+import 'banned_page.dart';
 import 'auth/auth_service.dart';
 import 'auth/login_page.dart';
 import 'guest_share_page.dart';
@@ -86,6 +87,8 @@ class _AuthGateState extends State<AuthGate> {
   final ChatSocketService _chatSocket = ChatSocketService();
   bool _isLoading = true;
   bool _isAuthenticated = false;
+  bool _isBanned = false;
+  String? _banReason;
   String? _shareToken;
   StreamSubscription<Uri>? _shareLinkSubscription;
 
@@ -99,6 +102,7 @@ class _AuthGateState extends State<AuthGate> {
         setState(() => _shareToken = token);
       }
     });
+    GlobalNotificationService().setUserBannedHandler(_handleUserBanned);
     _checkAuth();
     NotificationService().requestPermissions();
   }
@@ -114,6 +118,10 @@ class _AuthGateState extends State<AuthGate> {
     if (!mounted) return;
 
     if (isLoggedIn) {
+      final profile = await _authService.fetchProfile();
+      final user = profile ?? await _authService.getUser();
+      _isBanned = user?['isBanned'] == true;
+      _banReason = user?['banReason']?.toString();
       _chatSocket.connect();
       GlobalNotificationService().connect();
     }
@@ -126,11 +134,31 @@ class _AuthGateState extends State<AuthGate> {
 
   void _handleAuthSuccess() {
     if (!mounted) return;
+    _loadBanState();
     _chatSocket.connect();
     GlobalNotificationService().connect();
     setState(() {
       _isAuthenticated = true;
       _shareToken = null;
+    });
+  }
+
+  void _handleUserBanned(String? reason) {
+    if (!mounted) return;
+    _chatSocket.disconnect();
+    GlobalNotificationService().disconnect();
+    setState(() {
+      _isBanned = true;
+      _banReason = reason;
+    });
+  }
+
+  Future<void> _loadBanState() async {
+    final user = await _authService.getUser();
+    if (!mounted) return;
+    setState(() {
+      _isBanned = user?['isBanned'] == true;
+      _banReason = user?['banReason']?.toString();
     });
   }
 
@@ -157,6 +185,8 @@ class _AuthGateState extends State<AuthGate> {
 
     setState(() {
       _isAuthenticated = false;
+      _isBanned = false;
+      _banReason = null;
     });
   }
 
@@ -180,6 +210,13 @@ class _AuthGateState extends State<AuthGate> {
 
     if (!_isAuthenticated) {
       return LoginPage(onAuthSuccess: _handleAuthSuccess);
+    }
+
+    if (_isBanned) {
+      return BannedPage(
+        reason: _banReason,
+        onLoggedOut: _handleLogout,
+      );
     }
 
     return MainScreen(
@@ -235,13 +272,10 @@ class _MainScreenState extends State<MainScreen> {
         onPublishTap: () => _onItemTapped(2),
       ),
       FriendPage(onUnauthorized: widget.onUnauthorized),
-      NewPage(
+      _buildNewPage(),
+      MapPage(
         onUnauthorized: widget.onUnauthorized,
-        onPostCreated: _onPostCreated,
-      ),
-      SettingPage(
-        onLoggedOut: widget.onLoggedOut,
-        onUnauthorized: widget.onUnauthorized,
+        onSendChallenge: _openCameraFor,
       ),
       AccountPage(
         onLoggedOut: widget.onLoggedOut,
@@ -250,7 +284,20 @@ class _MainScreenState extends State<MainScreen> {
     ];
   }
 
+  Widget _buildNewPage([Map<String, dynamic>? challenge]) => NewPage(
+        onUnauthorized: widget.onUnauthorized,
+        onPostCreated: _onPostCreated,
+        initialChallenge: challenge,
+      );
+
+  // Ouvre la caméra sur un défi précis (depuis la carte).
+  void _openCameraFor(Map<String, dynamic> challenge) {
+    _pages[2] = _buildNewPage(challenge);
+    _onItemTapped(2);
+  }
+
   void _onPostCreated() {
+    _pages[2] = _buildNewPage();
     _homeKey.currentState?.refreshFeed(showLoading: false);
     _onItemTapped(0);
   }
@@ -291,8 +338,8 @@ class _MainScreenState extends State<MainScreen> {
             label: l10n.newPost,
           ),
           BottomNavigationBarItem(
-            icon: const Icon(Icons.settings),
-            label: l10n.settings,
+            icon: const Icon(Icons.map),
+            label: l10n.map,
           ),
           BottomNavigationBarItem(
             icon: const Icon(Icons.account_circle),
@@ -304,7 +351,11 @@ class _MainScreenState extends State<MainScreen> {
         unselectedItemColor: Theme.of(context).colorScheme.onSurfaceVariant,
         backgroundColor: Theme.of(context).colorScheme.surface,
         type: BottomNavigationBarType.fixed,
-        onTap: _onItemTapped,
+        onTap: (index) {
+          // Via la barre, la caméra revient sur le défi global.
+          if (index == 2 && _selectedIndex != 2) _pages[2] = _buildNewPage();
+          _onItemTapped(index);
+        },
       ),
     );
   }
