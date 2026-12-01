@@ -801,6 +801,9 @@
     "placeholders": { "word": { "type": "String" } }
   },
 
+  "deleteAccountConfirmHint": "Confirmation word",
+  "@deleteAccountConfirmHint": { "description": "Label for the account deletion confirmation field" },
+
   "newGroup": "New group",
   "@newGroup": { "description": "Create a new group chat button" },
 

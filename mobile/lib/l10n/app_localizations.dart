@@ -1196,6 +1196,12 @@ abstract class AppLocalizations {
   /// **'To confirm, type {word} below.'**
   String deleteAccountConfirmPrompt(String word);
 
+  /// Label for the account deletion confirmation field
+  ///
+  /// In en, this message translates to:
+  /// **'Confirmation word'**
+  String get deleteAccountConfirmHint;
+
   /// Create a new group chat button
   ///
   /// In en, this message translates to:
@@ -1573,12 +1579,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No completed challenge has been upvoted yet.'**
   String get topPostsEmpty;
-
-  /// Label of the deletion confirmation text field
-  ///
-  /// In en, this message translates to:
-  /// **'Confirmation word'**
-  String get deleteAccountConfirmHint;
 
   /// No description provided for @map.
   ///

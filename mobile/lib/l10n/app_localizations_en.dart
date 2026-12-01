@@ -599,6 +599,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get deleteAccountConfirmHint => 'Confirmation word';
+
+  @override
   String get newGroup => 'New group';
 
   @override
@@ -828,9 +831,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get topPostsEmpty => 'No completed challenge has been upvoted yet.';
-
-  @override
-  String get deleteAccountConfirmHint => 'Confirmation word';
 
   @override
   String get map => 'Map';
