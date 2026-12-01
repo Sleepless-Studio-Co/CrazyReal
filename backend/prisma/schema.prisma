@@ -91,6 +91,7 @@ model Post {
   shareLinks   ShareLink[]
   reports      PostReport[]
 
+  @@unique([userId, challengeId])
   @@index([userId, createdAt])
   @@index([userId, challengeId])
 }
