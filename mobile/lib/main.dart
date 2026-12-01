@@ -173,25 +173,6 @@ class _AuthGateState extends State<AuthGate> {
     });
   }
 
-  void _handleUserBanned(String? reason) {
-    if (!mounted) return;
-    _chatSocket.disconnect();
-    GlobalNotificationService().disconnect();
-    setState(() {
-      _isBanned = true;
-      _banReason = reason;
-    });
-  }
-
-  Future<void> _loadBanState() async {
-    final user = await _authService.getUser();
-    if (!mounted) return;
-    setState(() {
-      _isBanned = user?['isBanned'] == true;
-      _banReason = user?['banReason']?.toString();
-    });
-  }
-
   Future<void> _handleUnauthorized() async {
     final refreshed = await _authService.restoreSession();
     if (!mounted) return;

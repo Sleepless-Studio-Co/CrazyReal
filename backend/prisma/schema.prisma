@@ -191,6 +191,7 @@ model User {
   banReason     String?
   bannedAt      DateTime?
   posts         Post[]
+  createdChallenges Challenge[]
   challengeIdeas ChallengeIdea[]
   challengeRegistrations ChallengeRegistration[]
   upVotes       UpVote[]
@@ -215,7 +216,6 @@ model DeviceToken {
   updatedAt DateTime @updatedAt
 
   @@index([userId])
-  createdChallenges Challenge[]
 }
 
 model EmailVerificationToken {
