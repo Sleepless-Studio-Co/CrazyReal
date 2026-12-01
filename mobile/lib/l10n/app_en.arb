@@ -24,11 +24,40 @@
   "@settings": {
     "description": "Settings tab label"
   },
+  "reportPostTitle": "Report this post?",
+  "reportPostBody": "This report will be reviewed by the moderation team.",
+  "reportPostAction": "Report",
+  "reportPostSuccess": "Post reported",
   
   "account": "Account",
   "@account": {
     "description": "Account tab label"
   },
+  "adminReportedPostsTitle": "Reported posts",
+  "adminReportedPostsDesc": "Review and moderate reported posts",
+  "adminModerationTitle": "Moderation",
+  "adminReportedUsersTitle": "Reported users",
+  "adminReportedUsersDesc": "Review users by total reports",
+  "adminReportedUsersLoadError": "Could not load reported users.",
+  "adminNoReportedUsers": "No reported users",
+  "adminTotalReports": "{count} total report(s)",
+  "@adminTotalReports": {"placeholders": {"count": {"type": "int"}}},
+  "adminBanUserTitle": "Ban this user",
+  "adminBanReasonLabel": "Reason (optional)",
+  "adminBanAction": "Ban",
+  "adminUnbanAction": "Unban",
+  "adminReportedPostsLoadError": "Could not load reported posts.",
+  "adminNoReportedPosts": "No reported posts",
+  "adminReportCount": "{count} report(s)",
+  "@adminReportCount": {"placeholders": {"count": {"type": "int"}}},
+  "accountBannedTitle": "Account banned",
+  "accountBannedMessage": "You cannot access CrazyReal because your account has been banned.",
+  "accountBannedReason": "You cannot access CrazyReal.\n\nReason: {reason}",
+  "@accountBannedReason": {"placeholders": {"reason": {"type": "String"}}},
+  "adminGhosted": "Hidden",
+  "adminRestorePost": "Restore post",
+  "adminDeletePostTitle": "Delete this post?",
+  "adminDeletePostBody": "This action is irreversible.",
   
   "currentChallenge": "Current Challenge",
   "@currentChallenge": {
@@ -258,6 +287,26 @@
   "cameraNotAvailable": "Camera not available!",
   "@cameraNotAvailable": {
     "description": "Camera not available message"
+  },
+
+  "previewMedia": "Review your capture",
+  "@previewMedia": {
+    "description": "Title of the preview dialog before publishing"
+  },
+
+  "publishMedia": "Publish",
+  "@publishMedia": {
+    "description": "Button to publish the capture"
+  },
+
+  "retakeMedia": "Retake",
+  "@retakeMedia": {
+    "description": "Button to retake the capture"
+  },
+
+  "challengeAlreadyCompleted": "You have already completed this challenge.",
+  "@challengeAlreadyCompleted": {
+    "description": "Error shown when a challenge was already completed"
   },
   
   "photoSentToFeed": "Photo sent to your Feed!",
@@ -927,9 +976,6 @@
 
   "topPostsEmpty": "No completed challenge has been upvoted yet.",
   "@topPostsEmpty": { "description": "Shown when the best challenges page is empty" },
-
-  "deleteAccountConfirmHint": "Confirmation word",
-  "@deleteAccountConfirmHint": { "description": "Label of the deletion confirmation text field" },
 
   "map": "Map",
 
