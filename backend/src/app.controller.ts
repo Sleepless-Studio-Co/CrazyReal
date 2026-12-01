@@ -509,7 +509,7 @@ export class AppController {
 
   async uploadPhoto(
     @UploadedFile() file: Express.Multer.File,
-    @CurrentUser() user: any,
+    @CurrentUser() user: ValidatedUser,
     @Body('challengeId') challengeIdRaw?: string,
   ) {
     if (!file) {
@@ -517,7 +517,7 @@ export class AppController {
     }
     const challengeId =
       challengeIdRaw == null || challengeIdRaw === '' ? undefined : Number(challengeIdRaw);
-    if (challengeId !== undefined && !Number.isInteger(challengeId)) {
+    if (challengeId !== undefined && (!Number.isInteger(challengeId) || challengeId < 1)) {
       await fs.unlink(file.path).catch(() => undefined);
       throw new BadRequestException('challengeId invalide.');
     }
@@ -528,24 +528,14 @@ export class AppController {
         await this.normalizeVideo(file);
       }
 
-      const challengeId = challengeIdRaw == null || challengeIdRaw === ''
-        ? undefined
-        : Number(challengeIdRaw);
-      if (
-        challengeIdRaw != null &&
-        (challengeId == null || !Number.isInteger(challengeId) || challengeId <= 0)
-      ) {
-        throw new BadRequestException('Identifiant de challenge invalide.');
-      }
-
-      const currentChallenge = await this.resolveChallengeForPost(
+      const challenge = await this.resolveChallengeForPost(
         user.userId,
         challengeId,
       );
       const existingPost = await this.prisma.post.findFirst({
         where: {
           userId: user.userId,
-          challengeId: currentChallenge.id,
+          challengeId: challenge.id,
         },
       });
       if (existingPost) {
@@ -556,7 +546,7 @@ export class AppController {
         data: {
           photoUrl: `/uploads/${file.filename}`,
           mediaType,
-          challengeId: currentChallenge.id,
+          challengeId: challenge.id,
           userId: user.userId,
         },
         include: postIncludeWithUpvotes(user.userId),
@@ -565,7 +555,7 @@ export class AppController {
       const formattedPost = formatPostWithUpvotes(post, user.userId);
       // Le feed global temps réel ne reçoit que les posts globaux ; les posts de
     // défis de groupe restent dans le feed privé du groupe (rafraîchi au pull).
-      if (currentChallenge.conversationId == null && currentChallenge.latitude == null) {
+      if (challenge.conversationId == null && challenge.latitude == null) {
       this.feedGateway.broadcastNewPost(formattedPost);
       console.log('[posts] created', post.id, file.filename, mediaType);
       }

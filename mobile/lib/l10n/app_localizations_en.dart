@@ -178,6 +178,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get baseAvatars => 'Base avatars';
 
   @override
+  String get useLetterAvatar => 'Use my letter';
+
+  @override
   String get chooseFromGallery => 'Choose from gallery';
 
   @override
@@ -801,6 +804,55 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get profilePosts => 'Challenges';
+
+  @override
+  String get streakCurrent => 'Current streak';
+
+  @override
+  String streakInARow(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'challenges in a row',
+      one: 'challenge in a row',
+      zero: 'challenges in a row',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get streakBest => 'Best';
+
+  @override
+  String get streakAtRisk => 'Streak at risk — post before the challenge ends!';
+
+  @override
+  String streakTimeLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count hours left',
+      one: '1 hour left',
+      zero: 'less than an hour left',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get streakKeepGoing =>
+      'Keep posting in the current challenge to grow your streak.';
+
+  @override
+  String get streakNoChallenge =>
+      'No challenge running right now — your streak is safe until the next one.';
+
+  @override
+  String get streakStartHint =>
+      'Post in a global challenge to start your streak.';
+
+  @override
+  String get streakRestartHint =>
+      'Your streak ended — post in the next challenge to start again.';
 
   @override
   String get topPostsTitle => 'Best challenges';
