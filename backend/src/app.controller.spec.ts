@@ -17,7 +17,7 @@ describe('AppController', () => {
     };
     post: {
       create: jest.Mock<any>;
-      findUnique: jest.Mock<any>;
+      findFirst: jest.Mock<any>;
       findMany: jest.Mock<any>;
     };
     friendship: {
@@ -35,7 +35,7 @@ describe('AppController', () => {
       },
       post: {
         create: jest.fn(),
-        findUnique: jest.fn(),
+        findFirst: jest.fn(),
         findMany: jest.fn(),
       },
       friendship: {
@@ -165,7 +165,7 @@ describe('AppController', () => {
         challengeId: 42,
         userId: 123,
       });
-      prismaService.post.findUnique.mockResolvedValue(null);
+      prismaService.post.findFirst.mockResolvedValue(null);
 
       await appController.uploadPhoto(file, user);
 
@@ -191,7 +191,7 @@ describe('AppController', () => {
       const user = { userId: 123, email: 'user@example.com', username: 'test-user' };
 
       prismaService.challenge.findMany.mockResolvedValue([challenge]);
-      prismaService.post.findUnique.mockResolvedValue({ id: 1 });
+      prismaService.post.findFirst.mockResolvedValue({ id: 1 });
 
       await expect(appController.uploadPhoto(file, user)).rejects.toThrow(
         ConflictException,
