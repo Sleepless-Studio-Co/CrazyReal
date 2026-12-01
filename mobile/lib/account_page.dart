@@ -27,10 +27,10 @@ class AccountPage extends StatefulWidget {
   final VoidCallback onUnauthorized;
 
   @override
-  State<AccountPage> createState() => _AccountPageState();
+  State<AccountPage> createState() => AccountPageState();
 }
 
-class _AccountPageState extends State<AccountPage> {
+class AccountPageState extends State<AccountPage> {
   final _authService = AuthService();
   final _feedService = FeedService();
   final _imagePicker = ImagePicker();
@@ -93,10 +93,10 @@ class _AccountPageState extends State<AccountPage> {
 
     // Refresh from the API in the background so the verification status is
     // up to date (e.g. after the user clicked the link in their email).
-    await _refreshProfile();
+    await refreshProfile();
   }
 
-  Future<void> _refreshProfile() async {
+  Future<void> refreshProfile() async {
     try {
       final fresh = await _authService.fetchProfile();
       if (fresh != null && mounted) {
@@ -560,7 +560,7 @@ class _AccountPageState extends State<AccountPage> {
         subtitle: l10n.account,
         actions: [
           IconButton(
-            onPressed: _refreshProfile,
+            onPressed: refreshProfile,
             icon: const Icon(Icons.refresh),
             tooltip: l10n.refresh,
           ),
@@ -806,7 +806,7 @@ class _AccountPageState extends State<AccountPage> {
               ),
               const SizedBox(width: 8),
               OutlinedButton.icon(
-                onPressed: _refreshProfile,
+                onPressed: refreshProfile,
                 icon: const Icon(Icons.refresh, size: 18),
                 label: Text(l10n.refresh),
                 style: OutlinedButton.styleFrom(

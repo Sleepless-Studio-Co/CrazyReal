@@ -351,7 +351,9 @@ export class UsersService {
           orderBy: { createdAt: 'desc' },
           include: postIncludeWithUpvotes(requesterId),
         }),
-        this.streakService.getStreakForUser(targetId),
+        // The streak is a bonus on the public profile: never fail the whole
+        // profile because its computation failed.
+        this.streakService.getStreakForUser(targetId).catch(() => null),
       ]);
 
       return {

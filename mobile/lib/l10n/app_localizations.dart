@@ -1511,8 +1511,8 @@ abstract class AppLocalizations {
   /// Unit shown next to the streak counter
   ///
   /// In en, this message translates to:
-  /// **'challenges in a row'**
-  String get streakInARow;
+  /// **'{count, plural, =0{challenges in a row} =1{challenge in a row} other{challenges in a row}}'**
+  String streakInARow(int count);
 
   /// Label of the best streak record
   ///
@@ -1525,6 +1525,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Streak at risk — post before the challenge ends!'**
   String get streakAtRisk;
+
+  /// Time remaining before the current streak challenge closes
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{less than an hour left} =1{1 hour left} other{{count} hours left}}'**
+  String streakTimeLeft(int count);
 
   /// Encouragement when the current challenge is answered
   ///

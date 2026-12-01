@@ -35,6 +35,7 @@ class StreakCard extends StatelessWidget {
             : streak.best > 0
                 ? l10n.streakRestartHint
                 : l10n.streakStartHint;
+    final atRiskDeadline = atRisk ? _atRiskDeadline(l10n) : null;
 
     return Semantics(
       container: true,
@@ -106,7 +107,7 @@ class StreakCard extends StatelessWidget {
                           const SizedBox(width: 8),
                           Flexible(
                             child: Text(
-                              l10n.streakInARow,
+                              l10n.streakInARow(streak.current),
                               style: paperMuted(context, fontSize: 13),
                               maxLines: 2,
                             ),
@@ -164,13 +165,29 @@ class StreakCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
-                      footerText,
-                      style: paperMuted(
-                        context,
-                        fontSize: 12.5,
-                        color: atRisk ? palette.accent : palette.inkMuted,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          footerText,
+                          style: paperMuted(
+                            context,
+                            fontSize: 12.5,
+                            color: atRisk ? palette.accent : palette.inkMuted,
+                          ),
+                        ),
+                        if (atRiskDeadline != null) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            atRiskDeadline,
+                            style: paperValue(
+                              context,
+                              fontSize: 12.5,
+                              color: palette.ink,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 ],
@@ -180,5 +197,17 @@ class StreakCard extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  String? _atRiskDeadline(AppLocalizations l10n) {
+    final edition = streak.currentEdition;
+    final endsAt = edition?.endsAt;
+    if (edition == null || endsAt == null) return null;
+
+    final remaining = endsAt.difference(DateTime.now());
+    final hours = remaining.isNegative ? 0 : remaining.inHours;
+    final timeLeft = l10n.streakTimeLeft(hours);
+    final title = edition.title.trim();
+    return title.isEmpty ? timeLeft : '$title — $timeLeft';
   }
 }

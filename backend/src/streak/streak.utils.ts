@@ -182,10 +182,22 @@ export function computeStreak(
   const openEditions = sorted.filter(
     (edition) => now.getTime() < edition.endsAt.getTime(),
   );
+  // Only an open edition *after* the latest participation can threaten the
+  // current run. An older open edition that was skipped before the run started
+  // must not raise an "at risk" warning: posting it cannot break the streak.
+  const lastParticipatedEdition =
+    [...sorted].reverse().find((edition) => edition.participated) ?? null;
   const atRiskEdition =
-    openEditions
-      .filter((edition) => !edition.participated)
-      .sort((a, b) => a.endsAt.getTime() - b.endsAt.getTime())[0] ?? null;
+    lastParticipatedEdition == null
+      ? null
+      : (openEditions
+          .filter(
+            (edition) =>
+              !edition.participated &&
+              edition.startsAt.getTime() >
+                lastParticipatedEdition.startsAt.getTime(),
+          )
+          .sort((a, b) => a.endsAt.getTime() - b.endsAt.getTime())[0] ?? null);
 
   const currentEdition =
     atRiskEdition ??

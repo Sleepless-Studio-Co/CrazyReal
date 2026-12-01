@@ -807,13 +807,34 @@ class AppLocalizationsFr extends AppLocalizations {
   String get streakCurrent => 'Série en cours';
 
   @override
-  String get streakInARow => 'défis d\'affilée';
+  String streakInARow(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'défis d\'affilée',
+      one: 'défi d\'affilée',
+      zero: 'défis d\'affilée',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get streakBest => 'Record';
 
   @override
   String get streakAtRisk => 'Série en jeu — poste avant la fin du défi !';
+
+  @override
+  String streakTimeLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count heures restantes',
+      one: '1 heure restante',
+      zero: 'moins d\'une heure restante',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get streakKeepGoing =>
