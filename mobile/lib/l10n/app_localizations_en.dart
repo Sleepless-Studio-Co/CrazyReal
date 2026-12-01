@@ -530,6 +530,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get blockedUsers => 'Blocked users';
 
   @override
+  String get blockUser => 'Block user';
+
+  @override
+  String get unblock => 'Unblock';
+
+  @override
+  String get noBlockedUsers => 'You have not blocked anyone.';
+
+  @override
+  String get userUnblocked => 'User unblocked.';
+
+  @override
   String get permissions => 'Permissions';
 
   @override
@@ -587,6 +599,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get deleteAccountConfirmHint => 'Confirmation word';
+
+  @override
   String get newGroup => 'New group';
 
   @override
@@ -594,9 +609,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get messages => 'Messages';
-
-  @override
-  String get deleteAccountConfirmHint => 'Confirmation word';
 
   @override
   String get administration => 'Administration';

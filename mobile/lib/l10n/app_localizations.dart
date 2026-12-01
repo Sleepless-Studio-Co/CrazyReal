@@ -1070,6 +1070,30 @@ abstract class AppLocalizations {
   /// **'Blocked users'**
   String get blockedUsers;
 
+  /// Profile action to block a user
+  ///
+  /// In en, this message translates to:
+  /// **'Block user'**
+  String get blockUser;
+
+  /// Button to unblock a user
+  ///
+  /// In en, this message translates to:
+  /// **'Unblock'**
+  String get unblock;
+
+  /// Empty blocked users list
+  ///
+  /// In en, this message translates to:
+  /// **'You have not blocked anyone.'**
+  String get noBlockedUsers;
+
+  /// Confirmation after unblocking a user
+  ///
+  /// In en, this message translates to:
+  /// **'User unblocked.'**
+  String get userUnblocked;
+
   /// Permissions settings section header
   ///
   /// In en, this message translates to:
@@ -1172,6 +1196,12 @@ abstract class AppLocalizations {
   /// **'To confirm, type {word} below.'**
   String deleteAccountConfirmPrompt(String word);
 
+  /// Label for the account deletion confirmation field
+  ///
+  /// In en, this message translates to:
+  /// **'Confirmation word'**
+  String get deleteAccountConfirmHint;
+
   /// Create a new group chat button
   ///
   /// In en, this message translates to:
@@ -1189,12 +1219,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Messages'**
   String get messages;
-
-  /// Label of the deletion confirmation text field
-  ///
-  /// In en, this message translates to:
-  /// **'Confirmation word'**
-  String get deleteAccountConfirmHint;
 
   /// Admin section header and tile in settings
   ///
