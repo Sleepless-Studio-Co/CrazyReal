@@ -30,8 +30,9 @@ describe('AdminService', () => {
       findUnique: jest.Mock;
     };
     post: { count: jest.Mock };
+    user: { findMany: jest.Mock };
   };
-  let notificationGateway: { broadcast: jest.Mock };
+  let notificationGateway: { sendToUsers: jest.Mock };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -46,8 +47,9 @@ describe('AdminService', () => {
         findUnique: jest.fn(),
       },
       post: { count: jest.fn() },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: 2 }]) },
     };
-    notificationGateway = { broadcast: jest.fn() };
+    notificationGateway = { sendToUsers: jest.fn() };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -93,9 +95,11 @@ describe('AdminService', () => {
           isActive: true,
         }),
       });
-      expect(notificationGateway.broadcast).toHaveBeenCalledWith(
+      expect(notificationGateway.sendToUsers).toHaveBeenCalledWith(
+        [2],
         'challengeCreated',
         expect.objectContaining({ isGlobal: true }),
+        'notifyNewChallenges',
       );
     });
 

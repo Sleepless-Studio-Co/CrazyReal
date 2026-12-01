@@ -9,7 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { NotificationGateway } from '../bootstrap/notification.gateway';
 
 describe('FriendsService', () => {
-  let notificationGateway: { sendToUser: jest.Mock };
+  let notificationGateway: { sendToUsers: jest.Mock };
   let service: FriendsService;
   let prismaService: {
     user: {
@@ -32,7 +32,7 @@ describe('FriendsService', () => {
   };
 
   beforeEach(async () => {
-    notificationGateway = { sendToUser: jest.fn() };
+    notificationGateway = { sendToUsers: jest.fn() };
     prismaService = {
       user: {
         findUnique: jest.fn(),
@@ -123,12 +123,13 @@ describe('FriendsService', () => {
           requester: { select: { username: true } },
         },
       });
-      expect(notificationGateway.sendToUser).toHaveBeenCalledWith(
-        2,
+      expect(notificationGateway.sendToUsers).toHaveBeenCalledWith(
+        [2],
         'friendRequestReceived',
         {
           requesterUsername: 'alice',
         },
+        'notifyFriendRequests',
       );
       expect(result).toEqual({
         id: 10,
@@ -303,7 +304,7 @@ describe('FriendsService', () => {
           BadRequestException,
         );
         expect(prismaService.friendship.create).not.toHaveBeenCalled();
-        expect(notificationGateway.sendToUser).not.toHaveBeenCalled();
+        expect(notificationGateway.sendToUsers).not.toHaveBeenCalled();
       },
     );
 
@@ -312,7 +313,7 @@ describe('FriendsService', () => {
       prismaService.friendship.findFirst.mockResolvedValue({ id: 5, status: 'BLOCKED' });
 
       await expect(service.sendFriendRequest(1, 'bob')).rejects.toBeInstanceOf(ForbiddenException);
-      expect(notificationGateway.sendToUser).not.toHaveBeenCalled();
+      expect(notificationGateway.sendToUsers).not.toHaveBeenCalled();
     });
   });
 
