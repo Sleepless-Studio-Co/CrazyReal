@@ -9,12 +9,15 @@ export interface AuthUser {
   notifyChallengeReminders?: boolean;
   notifyFriendRequests?: boolean;
   notifyNewChallenges?: boolean;
+  isBanned?: boolean;
+  banReason?: string | null;
+  bannedAt?: Date | null;
   emailVerified?: boolean;
   createdAt: Date;
 }
 
 export interface AuthUserWithPassword extends AuthUser {
-  password: string;
+  password: string | null;
 }
 
 export interface ValidatedUser {
