@@ -6,6 +6,7 @@ import 'package:socket_io_client/socket_io_client.dart' as IO;
 
 import 'l10n/app_localizations.dart';
 import 'models/feed_post.dart';
+import 'auth/auth_service.dart';
 import 'services/api_exception.dart';
 import 'services/feed_service.dart';
 import 'top_posts_page.dart';
@@ -299,11 +300,14 @@ class HomePageState extends State<HomePage> {
     setState(() => _challengeSubtitle = subtitle);
   }
 
-  void _initSocket() {
+  Future<void> _initSocket() async {
+    final token = await AuthService().getAccessToken();
+    if (token == null || !mounted) return;
     _socket = IO.io(
       '$apiBaseUrl/feed',
       IO.OptionBuilder()
           .setTransports(['websocket'])
+          .setAuth({'token': token})
           .disableAutoConnect()
           .build(),
     );
