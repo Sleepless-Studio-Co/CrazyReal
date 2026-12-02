@@ -155,6 +155,22 @@ class AuthService {
     await _signOutGoogleIfNeeded();
   }
 
+  Future<void> registerDeviceToken(String token, String platform) async {
+    await _authedJson('POST', '/users/device-token', body: {
+      'token': token,
+      'platform': platform,
+    });
+  }
+
+  Future<void> deleteDeviceToken(String token) async {
+    try {
+      await _authedJson('DELETE', '/users/device-token',
+          body: {'token': token});
+    } catch (_) {
+      // The access token may already be expired during logout.
+    }
+  }
+
   Future<String?> getAccessToken({bool refreshIfNeeded = false}) async {
     final currentToken = await _secureStorage.read(key: _accessTokenKey);
     if (!refreshIfNeeded || (currentToken != null && currentToken.isNotEmpty)) {
@@ -346,6 +362,26 @@ class AuthService {
       'PATCH',
       '/users/me/privacy',
       body: {'isPrivate': isPrivate},
+    );
+    await _saveUserIfPresent(data['user']);
+    return data;
+  }
+
+  Future<Map<String, dynamic>> updateNotificationPreferences({
+    required bool notifyGroupMessages,
+    required bool notifyChallengeReminders,
+    required bool notifyFriendRequests,
+    required bool notifyNewChallenges,
+  }) async {
+    final data = await _authedJson(
+      'PATCH',
+      '/users/me/notifications',
+      body: {
+        'notifyGroupMessages': notifyGroupMessages,
+        'notifyChallengeReminders': notifyChallengeReminders,
+        'notifyFriendRequests': notifyFriendRequests,
+        'notifyNewChallenges': notifyNewChallenges,
+      },
     );
     await _saveUserIfPresent(data['user']);
     return data;

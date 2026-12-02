@@ -1,4 +1,11 @@
 import {
+  ConflictException,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
+import {
   ChallengeIdeaStatus,
   ChallengeType,
   PostModerationStatus,
@@ -10,18 +17,14 @@ import { UpdateChallengeDto } from './dto/update-challenge.dto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { NotificationGateway } from '../bootstrap/notification.gateway';
-import {
-  ConflictException,
-  Injectable,
-  InternalServerErrorException,
-  NotFoundException,
-} from '@nestjs/common';
+import { PushService } from '../bootstrap/push.service';
 
 @Injectable()
 export class AdminService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notificationGateway: NotificationGateway,
+    @Optional() private readonly pushService?: PushService,
   ) {}
 
   async importChallengesFromFile(): Promise<{ imported: number }> {
@@ -30,7 +33,13 @@ export class AdminService {
       let file = path.join(process.cwd(), 'prisma', 'challenges.json');
       // Fallback: when process.cwd() is project root's parent, try locating from compiled runtime
       if (!fs.existsSync(file)) {
-        const alt = path.join(__dirname, '..', '..', 'prisma', 'challenges.json');
+        const alt = path.join(
+          __dirname,
+          '..',
+          '..',
+          'prisma',
+          'challenges.json',
+        );
         if (fs.existsSync(alt)) file = alt;
       }
 
@@ -46,13 +55,18 @@ export class AdminService {
         description: c.description || '',
         date: c.date ? new Date(c.date) : new Date(),
         type: c.type || ChallengeType.WEEKLY_A,
-        ...(c.durationHours !== undefined && { durationHours: c.durationHours }),
+        ...(c.durationHours !== undefined && {
+          durationHours: c.durationHours,
+        }),
         isActive: c.isActive !== undefined ? c.isActive : true,
       }));
 
       if (data.length === 0) return { imported: 0 };
 
-      const res = await this.prisma.challenge.createMany({ data, skipDuplicates: true });
+      const res = await this.prisma.challenge.createMany({
+        data,
+        skipDuplicates: true,
+      });
       return { imported: res.count };
     } catch (e: any) {
       if (e instanceof NotFoundException) {
@@ -81,7 +95,7 @@ export class AdminService {
           description: dto.description?.trim() ?? '',
           date: dto.date ? new Date(dto.date) : new Date(),
           type: dto.type ?? ChallengeType.WEEKLY_A,
-          durationHours: dto.endsAt ? null : dto.durationHours ?? null,
+          durationHours: dto.endsAt ? null : (dto.durationHours ?? null),
           endsAt: dto.endsAt ? new Date(dto.endsAt) : null,
           isActive: dto.isActive ?? true,
           latitude: dto.latitude ?? null,
@@ -89,11 +103,33 @@ export class AdminService {
           icon: dto.icon ?? null,
         },
       });
-      this.notificationGateway.broadcast('challengeCreated', {
+      const userIds = (
+        await this.prisma.user.findMany({ select: { id: true } })
+      ).map((user) => user.id);
+      const notification = {
         challengeId: challenge.id,
         challengeTitle: challenge.title,
         isGlobal: true,
-      });
+      };
+      await this.notificationGateway.sendToUsers(
+        userIds,
+        'challengeCreated',
+        notification,
+        'notifyNewChallenges',
+      );
+      await this.pushService?.sendToUsers(
+        userIds,
+        'Nouveau défi global',
+        challenge.title,
+        'challenges',
+        {
+          event: 'challengeCreated',
+          challengeId: String(challenge.id),
+          isGlobal: 'true',
+          channelId: 'challenges',
+        },
+        'notifyNewChallenges',
+      );
       return challenge;
     } catch (e) {
       throw this.mapPrismaError(e);
@@ -117,10 +153,11 @@ export class AdminService {
             endsAt: dto.endsAt ? new Date(dto.endsAt) : null,
             durationHours: null,
           }),
-          ...(dto.durationHours !== undefined && dto.endsAt === undefined && {
-            durationHours: dto.durationHours,
-            endsAt: null,
-          }),
+          ...(dto.durationHours !== undefined &&
+            dto.endsAt === undefined && {
+              durationHours: dto.durationHours,
+              endsAt: null,
+            }),
           ...(dto.isActive !== undefined && { isActive: dto.isActive }),
           ...(dto.latitude !== undefined && { latitude: dto.latitude }),
           ...(dto.longitude !== undefined && { longitude: dto.longitude }),
