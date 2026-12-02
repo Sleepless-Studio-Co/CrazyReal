@@ -11,10 +11,11 @@ import { ConfigService } from '@nestjs/config';
 import { JWT_CONFIG_KEYS } from '../auth/jwt.config';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { PrismaService } from '../prisma/prisma.service';
+import { corsOrigins } from '../cors';
 
 @WebSocketGateway({
   namespace: '/notifications',
-  cors: { origin: '*' },
+  cors: { origin: corsOrigins },
 })
 @Injectable()
 export class NotificationGateway implements OnGatewayConnection, OnGatewayDisconnect {
