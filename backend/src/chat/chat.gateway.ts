@@ -1,4 +1,3 @@
-import 'dotenv/config';
 import { WebSocketGateway, WebSocketServer, SubscribeMessage, MessageBody, ConnectedSocket, OnGatewayConnection } from '@nestjs/websockets';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
@@ -7,20 +6,12 @@ import { ChatService } from './chat.service';
 import { JWT_CONFIG_KEYS } from '../auth/jwt.config';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import type { ValidatedUser } from '../auth/interfaces/auth-user.interface';
-
-// Les clients mobiles natifs ne sont pas concernés par CORS ; cette restriction
-// protège uniquement les clients web (Flutter Web) du gateway temps réel.
-// Note : le middleware `cors` traite `origin: false` comme "pas de restriction"
-// (il ajoute `Access-Control-Allow-Origin: *`), donc on retombe sur `true`
-// (même comportement que le CORS REST dans main.ts) quand la variable n'est pas définie.
-const allowedOrigins = process.env.CHAT_CORS_ORIGIN
-  ? process.env.CHAT_CORS_ORIGIN.split(',').map((origin) => origin.trim())
-  : true;
+import { corsOrigins } from '../cors';
 
 // pingInterval/pingTimeout courts : sur réseau mobile/émulateur le websocket
 // peut mourir silencieusement ; on veut détecter la coupure en ~15 s (et non
 // ~70 s) pour reconnecter et re-synchroniser vite.
-@WebSocketGateway({ namespace: '/chat', cors: { origin: allowedOrigins }, pingTimeout: 10000, pingInterval: 5000 })
+@WebSocketGateway({ namespace: '/chat', cors: { origin: corsOrigins }, pingTimeout: 10000, pingInterval: 5000 })
 export class ChatGateway implements OnGatewayConnection {
   constructor(
     private readonly chatService: ChatService,
