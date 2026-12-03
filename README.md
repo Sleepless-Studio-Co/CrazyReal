@@ -22,6 +22,7 @@ Projet **EIP** (Epitech) — monorepo **Flutter** (client) + **NestJS** (API).
 - [Base de données](#base-de-données)
 - [Tests et qualité](#tests-et-qualité)
 - [CI / CD](#ci--cd)
+- [Releases](#releases)
 - [Dépannage](#dépannage)
 - [Licence](#licence)
 
@@ -488,11 +489,46 @@ Workflow GitHub Actions : `.github/workflows/ci.yml`
 | **Test Backend** | Modifications dans `backend/` | `npm ci` + `npm run test` |
 | **Test Mobile** | Modifications dans `mobile/` | `flutter analyze` + `flutter test` |
 | **Build Backend** | Modifications dans `backend/` | `npm ci` + `npm run build` |
-| **Build Mobile (Android)** | Modifications dans `mobile/` | APK release en artifact |
-| **Semantic Release** | Push sur `main` | Versioning automatique |
-| **Upload Release Assets** | Tags `v*.*.*` | APK attaché à la release GitHub |
+| **Build Mobile (Android)** | Modifications dans `mobile/` | APK release en artifact (APK + AAB sur tag `mobile-v*`) |
+| **Semantic Release** | Push sur `main` | Versioning automatique (backend puis mobile) |
+| **Upload Release Assets** | Tags `mobile-v*.*.*` | APK + AAB attachés à la release GitHub |
 
 Les changements uniquement sur des fichiers `.md` ne déclenchent pas la CI (`paths-ignore`).
+
+---
+
+## Releases
+
+Le backend et le mobile sont versionnés séparément par
+[semantic-release](https://semantic-release.gitbook.io/) +
+[semantic-release-monorepo](https://github.com/pmowrer/semantic-release-monorepo),
+à partir des messages de commit (**Conventional Commits** : `fix:` → patch, `feat:` → minor,
+`BREAKING CHANGE` → major).
+
+| Composant | Config | Tag | Changelog |
+|-----------|--------|-----|-----------|
+| Backend | `backend/.releaserc.json` | `backend-vX.Y.Z` | commits touchant `backend/` |
+| Mobile | `mobile/.releaserc.json` | `mobile-vX.Y.Z` | commits touchant `mobile/` |
+
+`mobile/package.json` n'existe que pour semantic-release-monorepo (il délimite le package).
+
+Sur `main`, le job **Semantic Release** lance semantic-release dans `backend/` puis dans `mobile/`.
+Les tags sont poussés avec `SEMANTIC_RELEASE_TOKEN`, ce qui relance la CI sur le tag :
+
+- `backend-v*` → tests + build backend ;
+- `mobile-v*` → tests mobile + build APK/AAB (`--build-name` = version du tag,
+  `--build-number` = numéro de run) puis ajout des deux fichiers à la release.
+
+Les anciens tags `vX.Y.Z` (release commune) sont conservés pour l'historique.
+
+Vérifier localement la prochaine version (sans token GitHub) :
+
+```bash
+cd backend   # ou mobile
+npx -p semantic-release@25 -p semantic-release-monorepo@8 semantic-release --dry-run --no-ci \
+  --repository-url "$(git remote get-url origin)" \
+  --plugins @semantic-release/commit-analyzer,@semantic-release/release-notes-generator
+```
 
 ---
 

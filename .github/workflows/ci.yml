@@ -6,7 +6,8 @@ on:
   push:
     branches: [ "main" ]
     tags:
-      - 'v*.*.*'
+      - 'backend-v*.*.*'
+      - 'mobile-v*.*.*'
     paths-ignore:
       - "**/*.md"
       - "docs/**"
@@ -31,7 +32,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
       - name: Filter paths
-        uses: dorny/paths-filter@v2
+        uses: dorny/paths-filter@v3
         id: filter
         with:
           filters: |
@@ -50,9 +51,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: check-changes
     if: >
-      startsWith(github.ref, 'refs/tags/v') ||
-      github.event_name == 'workflow_dispatch' ||
-      (needs.check-changes.result != 'failure' && needs.check-changes.outputs.backend == 'true')
+      startsWith(github.ref, 'refs/tags/backend-v') ||
+      (github.ref_type != 'tag' && (
+        github.event_name == 'workflow_dispatch' ||
+        (needs.check-changes.result != 'failure' && needs.check-changes.outputs.backend == 'true')))
 
     steps:
       - name: Checkout code
@@ -81,9 +83,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: check-changes
     if: >
-      startsWith(github.ref, 'refs/tags/v') ||
-      github.event_name == 'workflow_dispatch' ||
-      (needs.check-changes.result != 'failure' && needs.check-changes.outputs.mobile == 'true')
+      startsWith(github.ref, 'refs/tags/mobile-v') ||
+      (github.ref_type != 'tag' && (
+        github.event_name == 'workflow_dispatch' ||
+        (needs.check-changes.result != 'failure' && needs.check-changes.outputs.mobile == 'true')))
 
     steps:
       - name: Checkout code
@@ -121,9 +124,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: check-changes
     if: >
-      startsWith(github.ref, 'refs/tags/v') ||
-      github.event_name == 'workflow_dispatch' ||
-      (needs.check-changes.result != 'failure' && needs.check-changes.outputs.backend == 'true')
+      startsWith(github.ref, 'refs/tags/backend-v') ||
+      (github.ref_type != 'tag' && (
+        github.event_name == 'workflow_dispatch' ||
+        (needs.check-changes.result != 'failure' && needs.check-changes.outputs.backend == 'true')))
 
     steps:
       - name: Checkout code
@@ -161,9 +165,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: check-changes
     if: >
-      startsWith(github.ref, 'refs/tags/v') ||
-      github.event_name == 'workflow_dispatch' ||
-      (needs.check-changes.result != 'failure' && needs.check-changes.outputs.mobile == 'true')
+      startsWith(github.ref, 'refs/tags/mobile-v') ||
+      (github.ref_type != 'tag' && (
+        github.event_name == 'workflow_dispatch' ||
+        (needs.check-changes.result != 'failure' && needs.check-changes.outputs.mobile == 'true')))
 
     steps:
       - name: Checkout code
@@ -192,21 +197,34 @@ jobs:
         run: |
           echo "API_BASE_URL=${{ secrets.API_URL }}" > .env
 
+      - name: Compute version from mobile tag
+        id: version
+        if: startsWith(github.ref, 'refs/tags/mobile-v')
+        run: echo "args=--build-name=${GITHUB_REF_NAME#mobile-v} --build-number=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
       - name: Build APK
         working-directory: mobile
-        run: flutter build apk --release
+        run: flutter build apk --release ${{ steps.version.outputs.args }}
 
-      - name: Prepare APK artifact
+      - name: Build AAB
+        if: startsWith(github.ref, 'refs/tags/mobile-v')
+        working-directory: mobile
+        run: flutter build appbundle --release ${{ steps.version.outputs.args }}
+
+      - name: Prepare artifacts
         run: |
           mkdir -p dist
           cp mobile/build/app/outputs/flutter-apk/app-release.apk dist/crazyreal-android.apk
+          if [ -f mobile/build/app/outputs/bundle/release/app-release.aab ]; then
+            cp mobile/build/app/outputs/bundle/release/app-release.aab dist/crazyreal-android.aab
+          fi
 
-      - name: Upload Android APK
+      - name: Upload Android build
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: crazyreal-Android
-          path: dist/crazyreal-android.apk
+          path: dist/
           if-no-files-found: error
 
   # -----------------------------
@@ -239,12 +257,20 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
+      # semantic-release@26 requires Node >= 26.13; pinned to the versions validated locally
       - name: Install semantic-release
-        run: npm install -g semantic-release @semantic-release/commit-analyzer @semantic-release/release-notes-generator @semantic-release/github
+        run: npm install -g semantic-release@25 semantic-release-monorepo@8 @semantic-release/commit-analyzer@13 @semantic-release/release-notes-generator@14 @semantic-release/github@12
 
-      - name: Run semantic-release
+      - name: Release backend
+        working-directory: backend
+        run: semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.SEMANTIC_RELEASE_TOKEN }}
+
+      - name: Release mobile
+        working-directory: mobile
         run: semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.SEMANTIC_RELEASE_TOKEN }}
@@ -258,10 +284,10 @@ jobs:
     permissions:
       contents: write
     needs: [build-mobile-android]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/mobile-v')
 
     steps:
-      - name: Download Android APK
+      - name: Download Android build
         uses: actions/download-artifact@v4
         with:
           name: crazyreal-Android
@@ -272,11 +298,14 @@ jobs:
           echo "Checking downloaded artifacts..."
           find ./artifacts/ -type f
           test -f ./artifacts/crazyreal-android.apk
+          test -f ./artifacts/crazyreal-android.aab
 
       - name: Upload binaries to release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
+          fail_on_unmatched_files: true
           files: |
             ./artifacts/crazyreal-android.apk
+            ./artifacts/crazyreal-android.aab
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
