@@ -1,0 +1,22 @@
+node_modules
+dist
+coverage
+uploads
+test
+*.tsbuildinfo
+*.log
+
+# Secrets: never baked into an image (env is injected at runtime)
+.env
+.env.*
+
+.git
+.gitignore
+Dockerfile*
+.dockerignore
+docker-compose*.yml
+Caddyfile
+README.md
+.releaserc.json
+.prettierrc
+eslint.config.mjs
