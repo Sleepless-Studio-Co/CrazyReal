@@ -1,0 +1,36 @@
+# Production image. The dev image (hot reload) is ./Dockerfile.
+
+# ---------- build ----------
+FROM node:24-alpine AS build
+WORKDIR /app
+
+COPY package*.json ./
+RUN npm ci --no-audit --no-fund
+
+COPY prisma ./prisma
+RUN npx prisma generate
+
+COPY . .
+RUN npm run build \
+  && npm prune --omit=dev
+
+# ---------- runtime ----------
+FROM node:24-alpine
+RUN apk add --no-cache ffmpeg
+
+ENV NODE_ENV=production \
+    CHECKPOINT_DISABLE=1
+WORKDIR /app
+
+# App files stay root-owned (read-only for the app user); only uploads/ is writable.
+COPY --from=build /app/package*.json ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY --from=build /app/prisma ./prisma
+RUN mkdir uploads && chown node:node uploads
+
+USER node
+EXPOSE 3000
+
+# Migrations only (never db push / --accept-data-loss), then the API.
+CMD ["sh", "-c", "node_modules/.bin/prisma migrate deploy && exec node dist/main"]

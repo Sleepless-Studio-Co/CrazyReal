@@ -1,0 +1,10 @@
+# DOMAIN comes from .env.prod (see docker-compose.prod.yml).
+# Caddy gets and renews the Let's Encrypt certificate automatically:
+# the DNS record must point to the VM and ports 80/443 must be open.
+{$DOMAIN} {
+	encode zstd gzip
+
+	# reverse_proxy forwards WebSocket upgrades (Socket.io) natively,
+	# and sets X-Forwarded-For (the API trusts one proxy hop).
+	reverse_proxy api:3000
+}
