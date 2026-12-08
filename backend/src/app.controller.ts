@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  ConflictException,
   ForbiddenException,
   Get,
   NotFoundException,
@@ -33,7 +34,7 @@ import { promisify } from 'util';
 import { join } from 'path';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { CurrentUser } from './auth/current-user.decorator';
-import { ChallengeType, MediaType } from '@prisma/client';
+import { ChallengeType, MediaType, Prisma } from '@prisma/client';
 import { FeedGateway } from './feed/feed.gateway';
 import type { ValidatedUser } from './auth/interfaces/auth-user.interface';
 import {
@@ -72,6 +73,21 @@ export class AppController {
     return friendships.map((friendship) =>
       friendship.userId === userId ? friendship.friendId : friendship.userId,
     );
+  }
+
+  private async getBlockedUserIds(userId: number): Promise<number[]> {
+    const blocked = (await this.prisma.friendship.findMany({
+      where: {
+        status: 'BLOCKED',
+        OR: [{ userId }, { friendId: userId }],
+      },
+    })) ?? [];
+
+    return blocked
+      .filter((relation) => relation.status === 'BLOCKED')
+      .map((relation) =>
+      relation.userId === userId ? relation.friendId : relation.userId,
+      );
   }
 
   private isChallengeActiveNow(
@@ -187,7 +203,7 @@ export class AppController {
       orderBy: { endsAt: 'asc' },
     });
 
-    return [
+    const availableChallenges = [
       // Les défis géolocalisés se font depuis la carte.
       ...globalChallenges
         .filter((global) => global.latitude == null)
@@ -201,6 +217,22 @@ export class AppController {
         group: conversation,
       })),
     ];
+
+    const completedPosts = await this.prisma.post.findMany({
+      where: {
+        userId: user.userId,
+        challengeId: { in: availableChallenges.map((challenge) => challenge.id) },
+      },
+      select: { challengeId: true },
+    });
+    const completedChallengeIds = new Set(
+      completedPosts.map((post) => post.challengeId),
+    );
+
+    return availableChallenges.map((challenge) => ({
+      ...challenge,
+      completed: completedChallengeIds.has(challenge.id),
+    }));
   }
 
   @Get('challenges/nearby')
@@ -489,6 +521,7 @@ export class AppController {
       },
     }),
   }))
+
   async uploadPhoto(
     @UploadedFile() file: Express.Multer.File,
     @CurrentUser() user: any,
@@ -510,7 +543,29 @@ export class AppController {
         await this.normalizeVideo(file);
       }
 
-      const currentChallenge = await this.resolveChallengeForPost(user.userId, challengeId);
+      const challengeId = challengeIdRaw == null || challengeIdRaw === ''
+        ? undefined
+        : Number(challengeIdRaw);
+      if (
+        challengeIdRaw != null &&
+        (challengeId == null || !Number.isInteger(challengeId) || challengeId <= 0)
+      ) {
+        throw new BadRequestException('Identifiant de challenge invalide.');
+      }
+
+      const currentChallenge = await this.resolveChallengeForPost(
+        user.userId,
+        challengeId,
+      );
+      const existingPost = await this.prisma.post.findFirst({
+        where: {
+          userId: user.userId,
+          challengeId: currentChallenge.id,
+        },
+      });
+      if (existingPost) {
+        throw new ConflictException('Tu as déjà réalisé ce défi.');
+      }
 
       const post = await this.prisma.post.create({
         data: {
@@ -534,6 +589,12 @@ export class AppController {
     } catch (error) {
       await fs.unlink(file.path).catch(() => undefined);
       console.error('[posts] upload failed', error);
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException('Tu as déjà réalisé ce défi.');
+      }
       throw error;
     }
   }
@@ -546,7 +607,10 @@ export class AppController {
     @Query('challengeId') challengeIdRaw?: string,
     @Query('scope') scope?: string,
   ) {
-    const friendIds = await this.getAcceptedFriendIds(user.userId);
+    const [friendIds, blockedUserIds] = await Promise.all([
+      this.getAcceptedFriendIds(user.userId),
+      this.getBlockedUserIds(user.userId),
+    ]);
     const feedUserIds = [...new Set([...friendIds, user.userId])];
 
     const now = new Date();
@@ -595,21 +659,34 @@ export class AppController {
       challengeIds = [challengeId];
     }
 
-    const posts = await this.prisma.post.findMany({
-      where: {
-        isGhosted: false,
-        moderationStatus: { not: 'REMOVED' },
-        OR: [
-          { userId: { in: [...new Set([...friendIds, user.userId])] } },
-          { user: { isPrivate: false } },
-        ],
-        challengeId: { in: challengeIds },
+const authorFilters = blockedUserIds.length === 0
+  ? [
+      { userId: { in: [...new Set([...friendIds, user.userId])] } },
+      { user: { isPrivate: false } },
+    ]
+  : [
+      {
+        userId: {
+          in: [...new Set([...friendIds, user.userId])].filter(
+            (id) => !blockedUserIds.includes(id),
+          ),
+        },
       },
-      orderBy: {
-        createdAt: 'desc',
-      },
-      include: postIncludeWithUpvotes(user.userId),
-    });
+      { user: { isPrivate: false, id: { notIn: blockedUserIds } } },
+    ];
+
+const posts = await this.prisma.post.findMany({
+  where: {
+    isGhosted: false,
+    moderationStatus: { not: 'REMOVED' },
+    OR: authorFilters,
+    challengeId: { in: challengeIds },
+  },
+  orderBy: {
+    createdAt: 'desc',
+  },
+  include: postIncludeWithUpvotes(user.userId),
+});
 
     return posts.map((post) => formatPostWithUpvotes(post, user.userId));
   }
@@ -649,15 +726,31 @@ export class AppController {
       .filter((challenge) => !this.isChallengeActiveNow(challenge, now))
       .map((challenge) => challenge.id);
 
-    const friendIds = await this.getAcceptedFriendIds(user.userId);
+    const [friendIds, blockedUserIds] = await Promise.all([
+      this.getAcceptedFriendIds(user.userId),
+      this.getBlockedUserIds(user.userId),
+    ]);
+
+    const authorFilters = blockedUserIds.length === 0
+      ? [
+          { userId: { in: [...new Set([...friendIds, user.userId])] } },
+          { user: { isPrivate: false } },
+        ]
+      : [
+          {
+            userId: {
+              in: [...new Set([...friendIds, user.userId])].filter(
+                (id) => !blockedUserIds.includes(id),
+              ),
+            },
+          },
+          { user: { isPrivate: false, id: { notIn: blockedUserIds } } },
+        ];
 
     const posts = await this.prisma.post.findMany({
       where: {
         // Même règle de visibilité que le feed : publics, amis et soi-même.
-        OR: [
-          { userId: { in: [...new Set([...friendIds, user.userId])] } },
-          { user: { isPrivate: false } },
-        ],
+        OR: authorFilters,
         challengeId: { in: completedChallengeIds },
         upVotes: { some: {} },
         ...(since ? { createdAt: { gte: since } } : {}),

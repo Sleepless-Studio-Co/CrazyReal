@@ -257,6 +257,18 @@ class AppLocalizationsFr extends AppLocalizations {
   String get cameraNotAvailable => 'Caméra non disponible !';
 
   @override
+  String get previewMedia => 'Vérifier ta capture';
+
+  @override
+  String get publishMedia => 'Publier';
+
+  @override
+  String get retakeMedia => 'Refaire';
+
+  @override
+  String get challengeAlreadyCompleted => 'Tu as déjà réalisé ce défi.';
+
+  @override
   String get photoSentToFeed => 'Photo envoyée dans ton Feed !';
 
   @override
@@ -525,6 +537,18 @@ class AppLocalizationsFr extends AppLocalizations {
   String get blockedUsers => 'Utilisateurs bloqués';
 
   @override
+  String get blockUser => 'Bloquer l\'utilisateur';
+
+  @override
+  String get unblock => 'Débloquer';
+
+  @override
+  String get noBlockedUsers => 'Tu n\'as bloqué personne.';
+
+  @override
+  String get userUnblocked => 'Utilisateur débloqué.';
+
+  @override
   String get permissions => 'Autorisations';
 
   @override
@@ -533,6 +557,25 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get accessibility => 'Accessibilité';
+
+  @override
+  String get notifications => 'Notifications';
+
+  @override
+  String get notificationGroupMessages => 'Messages dans les groupes';
+
+  @override
+  String get notificationChallengeReminders => 'Rappels de défi';
+
+  @override
+  String get notificationChallengeRemindersDesc =>
+      'Rappels à 24 heures et 1 heure';
+
+  @override
+  String get notificationFriendRequests => 'Demandes d\'amis';
+
+  @override
+  String get notificationNewChallenges => 'Nouveaux défis';
 
   @override
   String get theme => 'Apparence';
@@ -582,6 +625,9 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
+  String get deleteAccountConfirmHint => 'Mot de confirmation';
+
+  @override
   String get newGroup => 'Nouveau groupe';
 
   @override
@@ -589,9 +635,6 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get messages => 'Messages';
-
-  @override
-  String get deleteAccountConfirmHint => 'Mot de confirmation';
 
   @override
   String get administration => 'Administration';
@@ -754,6 +797,12 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get adminLoadError => 'Impossible de charger les défis';
+
+  @override
+  String get signInWithGoogle => 'Se connecter avec Google';
+
+  @override
+  String get orDivider => 'ou';
 
   @override
   String viewProfile(String username) {

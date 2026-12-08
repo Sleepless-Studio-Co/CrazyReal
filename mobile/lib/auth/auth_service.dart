@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -13,6 +14,9 @@ class AuthService {
   static const String _accessTokenKey = 'access_token';
   static const String _refreshTokenKey = 'refresh_token';
   static const String _userKey = 'user';
+
+  /// Google Sign-In must be initialized exactly once per process.
+  static bool _googleInitialized = false;
 
   final http.Client _client;
   final FlutterSecureStorage _secureStorage;
@@ -40,6 +44,70 @@ class AuthService {
     return data;
   }
 
+  /// Runs the native Google Sign-In flow and exchanges the Google ID token for
+  /// a CrazyReal session.
+  ///
+  /// Throws [GoogleSignInCancelledException] when the user dismisses the sheet.
+  Future<Map<String, dynamic>?> loginWithGoogle() async {
+    await _ensureGoogleInitialized();
+
+    final googleSignIn = GoogleSignIn.instance;
+    if (!googleSignIn.supportsAuthenticate()) {
+      throw ApiException('Google Sign-In is not supported on this platform');
+    }
+
+    final GoogleSignInAccount account;
+    try {
+      account = await googleSignIn.authenticate();
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) {
+        throw GoogleSignInCancelledException();
+      }
+      final detail = e.description?.trim();
+      throw ApiException(
+        detail != null && detail.isNotEmpty
+            ? 'Google sign-in failed: $detail'
+            : 'Google sign-in failed (${e.code.name})',
+      );
+    }
+
+    final idToken = account.authentication.idToken;
+    if (idToken == null || idToken.isEmpty) {
+      throw ApiException(
+        'Google did not return an ID token. Check the server client ID configuration.',
+      );
+    }
+
+    final response = await _unauthedPost('/auth/google', {'idToken': idToken});
+    final data = _decodeResponseMap(response.body);
+    await _persistSession(data);
+    return data;
+  }
+
+  Future<void> _ensureGoogleInitialized() async {
+    if (_googleInitialized) return;
+
+    final clientId = dotenv.env['GOOGLE_CLIENT_ID'];
+    final serverClientId = dotenv.env['GOOGLE_SERVER_CLIENT_ID'];
+    final hasClientId = clientId != null && clientId.isNotEmpty;
+    final hasServerClientId =
+        serverClientId != null && serverClientId.isNotEmpty;
+
+    // Android requires the Web client ID as the ID-token audience.
+    if (Platform.isAndroid && !hasServerClientId) {
+      throw ApiException(
+        'Google sign-in is not configured: set GOOGLE_SERVER_CLIENT_ID '
+        '(your Web client ID) in mobile/.env',
+      );
+    }
+
+    await GoogleSignIn.instance.initialize(
+      clientId: hasClientId ? clientId : null,
+      serverClientId: hasServerClientId ? serverClientId : null,
+    );
+    _googleInitialized = true;
+  }
+
   Future<Map<String, dynamic>?> register(
     String email,
     String password,
@@ -57,7 +125,8 @@ class AuthService {
   }
 
   Future<void> _persistSession(Map<String, dynamic> data) async {
-    final accessToken = _extractToken(data, ['access_token', 'accessToken', 'token']);
+    final accessToken =
+        _extractToken(data, ['access_token', 'accessToken', 'token']);
     final refreshToken = _extractToken(data, ['refresh_token', 'refreshToken']);
     if (accessToken == null || refreshToken == null) {
       throw ApiException('Auth response missing tokens');
@@ -84,6 +153,23 @@ class AuthService {
       }
     }
     await _clearTokens();
+    await _signOutGoogleIfNeeded();
+  }
+
+  Future<void> registerDeviceToken(String token, String platform) async {
+    await _authedJson('POST', '/users/device-token', body: {
+      'token': token,
+      'platform': platform,
+    });
+  }
+
+  Future<void> deleteDeviceToken(String token) async {
+    try {
+      await _authedJson('DELETE', '/users/device-token',
+          body: {'token': token});
+    } catch (_) {
+      // The access token may already be expired during logout.
+    }
   }
 
   Future<String?> getAccessToken({bool refreshIfNeeded = false}) async {
@@ -98,6 +184,16 @@ class AuthService {
     }
 
     return _refreshAccessToken(refreshToken);
+  }
+
+  /// Signs the current Google account out of the SDK, if it was initialized.
+  Future<void> _signOutGoogleIfNeeded() async {
+    if (!_googleInitialized) return;
+    try {
+      await GoogleSignIn.instance.signOut();
+    } catch (_) {
+      // A Google sign-out failure must never block the app logout.
+    }
   }
 
   Future<String?> getRefreshToken() async {
@@ -243,7 +339,8 @@ class AuthService {
     }
 
     final data = await _authedJson('PATCH', '/auth/me', body: payload);
-    final accessToken = _extractToken(data, ['access_token', 'accessToken', 'token']);
+    final accessToken =
+        _extractToken(data, ['access_token', 'accessToken', 'token']);
     if (accessToken != null) {
       await _updateAccessToken(accessToken);
     }
@@ -266,6 +363,26 @@ class AuthService {
       'PATCH',
       '/users/me/privacy',
       body: {'isPrivate': isPrivate},
+    );
+    await _saveUserIfPresent(data['user']);
+    return data;
+  }
+
+  Future<Map<String, dynamic>> updateNotificationPreferences({
+    required bool notifyGroupMessages,
+    required bool notifyChallengeReminders,
+    required bool notifyFriendRequests,
+    required bool notifyNewChallenges,
+  }) async {
+    final data = await _authedJson(
+      'PATCH',
+      '/users/me/notifications',
+      body: {
+        'notifyGroupMessages': notifyGroupMessages,
+        'notifyChallengeReminders': notifyChallengeReminders,
+        'notifyFriendRequests': notifyFriendRequests,
+        'notifyNewChallenges': notifyNewChallenges,
+      },
     );
     await _saveUserIfPresent(data['user']);
     return data;
@@ -310,6 +427,7 @@ class AuthService {
   Future<void> deleteAccount() async {
     await _authedJson('DELETE', '/users/me');
     await _clearTokens();
+    await _signOutGoogleIfNeeded();
   }
 
   // ─── Shared request helpers ────────────────────────────────────────────────
@@ -338,13 +456,16 @@ class AuthService {
     try {
       switch (method) {
         case 'POST':
-          response = await _client.post(uri, headers: headers, body: encodedBody);
+          response =
+              await _client.post(uri, headers: headers, body: encodedBody);
           break;
         case 'PATCH':
-          response = await _client.patch(uri, headers: headers, body: encodedBody);
+          response =
+              await _client.patch(uri, headers: headers, body: encodedBody);
           break;
         case 'DELETE':
-          response = await _client.delete(uri, headers: headers, body: encodedBody);
+          response =
+              await _client.delete(uri, headers: headers, body: encodedBody);
           break;
         default:
           response = await _client.get(uri, headers: headers);
@@ -407,7 +528,8 @@ class AuthService {
       }
 
       final data = _decodeResponseMap(response.body);
-      final accessToken = _extractToken(data, ['access_token', 'accessToken', 'token']);
+      final accessToken =
+          _extractToken(data, ['access_token', 'accessToken', 'token']);
       if (accessToken == null || accessToken.isEmpty) {
         return null;
       }

@@ -288,6 +288,26 @@
   "@cameraNotAvailable": {
     "description": "Message de caméra non disponible"
   },
+
+  "previewMedia": "Vérifier ta capture",
+  "@previewMedia": {
+    "description": "Titre de la fenêtre d'aperçu avant publication"
+  },
+
+  "publishMedia": "Publier",
+  "@publishMedia": {
+    "description": "Bouton pour publier la capture"
+  },
+
+  "retakeMedia": "Refaire",
+  "@retakeMedia": {
+    "description": "Bouton pour refaire la capture"
+  },
+
+  "challengeAlreadyCompleted": "Tu as déjà réalisé ce défi.",
+  "@challengeAlreadyCompleted": {
+    "description": "Erreur quand un défi a déjà été réalisé"
+  },
   
   "photoSentToFeed": "Photo envoyée dans ton Feed !",
   "@photoSentToFeed": {
@@ -715,6 +735,18 @@
   "blockedUsers": "Utilisateurs bloqués",
   "@blockedUsers": { "description": "Tuile utilisateurs bloqués" },
 
+  "blockUser": "Bloquer l'utilisateur",
+  "@blockUser": { "description": "Action du profil pour bloquer un utilisateur" },
+
+  "unblock": "Débloquer",
+  "@unblock": { "description": "Bouton pour débloquer un utilisateur" },
+
+  "noBlockedUsers": "Tu n'as bloqué personne.",
+  "@noBlockedUsers": { "description": "Liste des utilisateurs bloqués vide" },
+
+  "userUnblocked": "Utilisateur débloqué.",
+  "@userUnblocked": { "description": "Confirmation après un déblocage" },
+
   "permissions": "Autorisations",
   "@permissions": { "description": "En-tête de section autorisations" },
 
@@ -723,6 +755,24 @@
 
   "accessibility": "Accessibilité",
   "@accessibility": { "description": "En-tête de section accessibilité" },
+
+  "notifications": "Notifications",
+  "@notifications": { "description": "En-tête de section notifications" },
+
+  "notificationGroupMessages": "Messages dans les groupes",
+  "@notificationGroupMessages": { "description": "Interrupteur des notifications de groupe" },
+
+  "notificationChallengeReminders": "Rappels de défi",
+  "@notificationChallengeReminders": { "description": "Interrupteur des rappels de défi" },
+
+  "notificationChallengeRemindersDesc": "Rappels à 24 heures et 1 heure",
+  "@notificationChallengeRemindersDesc": { "description": "Horaires des rappels de défi" },
+
+  "notificationFriendRequests": "Demandes d'amis",
+  "@notificationFriendRequests": { "description": "Interrupteur des demandes d'amis" },
+
+  "notificationNewChallenges": "Nouveaux défis",
+  "@notificationNewChallenges": { "description": "Interrupteur des nouveaux défis" },
 
   "theme": "Apparence",
   "@theme": { "description": "Tuile de choix du thème" },
@@ -904,7 +954,12 @@
   },
 
   "adminLoadError": "Impossible de charger les défis",
-  "@adminLoadError": { "description": "Erreur au chargement de la liste" },
+
+  "signInWithGoogle": "Se connecter avec Google",
+  "@signInWithGoogle": { "description": "Bouton de connexion via Google" },
+
+  "orDivider": "ou",
+  "@orDivider": { "description": "Séparateur entre les méthodes de connexion" },
 
   "viewProfile": "Voir le profil de {username}",
   "@viewProfile": {"description": "Libellé lecteur d'écran de l'avatar cliquable", "placeholders": {"username": {"type": "String"}}},
@@ -947,6 +1002,8 @@
 
   "topPostsEmpty": "Aucun défi terminé n'a encore reçu de vote.",
   "@topPostsEmpty": { "description": "Affiché quand la page des meilleurs défis est vide" },
+
+  "@adminLoadError": { "description": "Erreur au chargement de la liste" },
 
   "map": "Carte",
 

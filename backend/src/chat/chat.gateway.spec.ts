@@ -11,7 +11,8 @@ describe('ChatGateway', () => {
   };
   let jwtService: { verifyAsync: jest.Mock };
   let configService: { getOrThrow: jest.Mock };
-  let server: { to: jest.Mock; emit: jest.Mock };
+  let prismaService: { user: { findMany: jest.Mock } };
+  let server: { in: jest.Mock; to: jest.Mock; emit: jest.Mock };
 
   beforeEach(() => {
     chatService = {
@@ -20,7 +21,9 @@ describe('ChatGateway', () => {
     };
     jwtService = { verifyAsync: jest.fn() };
     configService = { getOrThrow: jest.fn().mockReturnValue('secret') };
+    prismaService = { user: { findMany: jest.fn().mockResolvedValue([]) } };
     server = {
+      in: jest.fn(),
       to: jest.fn().mockReturnValue({ emit: jest.fn() }),
       emit: jest.fn(),
     };
@@ -29,6 +32,7 @@ describe('ChatGateway', () => {
       chatService as unknown as ChatService,
       jwtService as unknown as JwtService,
       configService as unknown as ConfigService,
+      prismaService as any,
     );
     gateway.server = server as any;
   });
@@ -169,9 +173,24 @@ describe('ChatGateway', () => {
   });
 
   describe('broadcastNewMessage', () => {
-    it('emits newMessage to the conversation room', () => {
-      gateway.broadcastNewMessage(10, { id: 5 });
-      expect(server.to).toHaveBeenCalledWith('10');
+    it('emits newMessage to opted-in users in the conversation room', async () => {
+      const socket = {
+        data: { user: { userId: 7 } },
+        emit: jest.fn(),
+      };
+      server.in.mockReturnValue({
+        fetchSockets: jest.fn().mockResolvedValue([socket]),
+      });
+      prismaService.user.findMany.mockResolvedValue([{ id: 7 }]);
+
+      await gateway.broadcastNewMessage(10, { id: 5 });
+
+      expect(server.in).toHaveBeenCalledWith('10');
+      expect(prismaService.user.findMany).toHaveBeenCalledWith({
+        where: { id: { in: [7] }, notifyGroupMessages: true },
+        select: { id: true },
+      });
+      expect(socket.emit).toHaveBeenCalledWith('newMessage', { id: 5 });
     });
   });
 });

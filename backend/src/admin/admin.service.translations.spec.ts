@@ -17,8 +17,11 @@ describe('AdminService (traductions)', () => {
     },
   };
 
-  let prisma: { challenge: { findUnique: jest.Mock; create: jest.Mock; update: jest.Mock } };
-  let gateway: { broadcast: jest.Mock };
+  let prisma: {
+    challenge: { findUnique: jest.Mock; create: jest.Mock; update: jest.Mock };
+    user: { findMany: jest.Mock };
+  };
+  let gateway: { sendToUsers: jest.Mock };
   let translation: { buildTranslations: jest.Mock; translateOne: jest.Mock };
   let service: AdminService;
 
@@ -29,8 +32,9 @@ describe('AdminService (traductions)', () => {
         create: jest.fn(async ({ data }) => ({ id: 1, ...data })),
         update: jest.fn(async ({ data }) => ({ ...existing, ...data })),
       },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: 7 }]) },
     };
-    gateway = { broadcast: jest.fn() };
+    gateway = { sendToUsers: jest.fn() };
     translation = {
       buildTranslations: jest.fn().mockResolvedValue({ en: { title: 'T', description: '' } }),
       translateOne: jest.fn().mockResolvedValue({ title: 'Auto', description: 'auto' }),
@@ -50,11 +54,13 @@ describe('AdminService (traductions)', () => {
       expect(prisma.challenge.create.mock.calls[0][0].data.translations).toEqual({
         en: { title: 'T', description: '' },
       });
-      expect(gateway.broadcast).toHaveBeenCalledWith(
+      expect(gateway.sendToUsers).toHaveBeenCalledWith(
+        [7],
         'challengeCreated',
         expect.objectContaining({
           challengeTranslations: { en: { title: 'T', description: '' } },
         }),
+        'notifyNewChallenges',
       );
     });
 

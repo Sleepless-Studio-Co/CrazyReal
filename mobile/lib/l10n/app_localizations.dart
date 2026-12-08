@@ -566,6 +566,30 @@ abstract class AppLocalizations {
   /// **'Camera not available!'**
   String get cameraNotAvailable;
 
+  /// Title of the preview dialog before publishing
+  ///
+  /// In en, this message translates to:
+  /// **'Review your capture'**
+  String get previewMedia;
+
+  /// Button to publish the capture
+  ///
+  /// In en, this message translates to:
+  /// **'Publish'**
+  String get publishMedia;
+
+  /// Button to retake the capture
+  ///
+  /// In en, this message translates to:
+  /// **'Retake'**
+  String get retakeMedia;
+
+  /// Error shown when a challenge was already completed
+  ///
+  /// In en, this message translates to:
+  /// **'You have already completed this challenge.'**
+  String get challengeAlreadyCompleted;
+
   /// Success message when photo is sent
   ///
   /// In en, this message translates to:
@@ -1046,6 +1070,30 @@ abstract class AppLocalizations {
   /// **'Blocked users'**
   String get blockedUsers;
 
+  /// Profile action to block a user
+  ///
+  /// In en, this message translates to:
+  /// **'Block user'**
+  String get blockUser;
+
+  /// Button to unblock a user
+  ///
+  /// In en, this message translates to:
+  /// **'Unblock'**
+  String get unblock;
+
+  /// Empty blocked users list
+  ///
+  /// In en, this message translates to:
+  /// **'You have not blocked anyone.'**
+  String get noBlockedUsers;
+
+  /// Confirmation after unblocking a user
+  ///
+  /// In en, this message translates to:
+  /// **'User unblocked.'**
+  String get userUnblocked;
+
   /// Permissions settings section header
   ///
   /// In en, this message translates to:
@@ -1063,6 +1111,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Accessibility'**
   String get accessibility;
+
+  /// Notifications settings section header
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications'**
+  String get notifications;
+
+  /// Group message notification toggle
+  ///
+  /// In en, this message translates to:
+  /// **'Messages in groups'**
+  String get notificationGroupMessages;
+
+  /// Challenge reminder notification toggle
+  ///
+  /// In en, this message translates to:
+  /// **'Challenge reminders'**
+  String get notificationChallengeReminders;
+
+  /// Challenge reminder timing
+  ///
+  /// In en, this message translates to:
+  /// **'Reminders at 24 hours and 1 hour'**
+  String get notificationChallengeRemindersDesc;
+
+  /// Friend request notification toggle
+  ///
+  /// In en, this message translates to:
+  /// **'Friend requests'**
+  String get notificationFriendRequests;
+
+  /// New challenge notification toggle
+  ///
+  /// In en, this message translates to:
+  /// **'New challenges'**
+  String get notificationNewChallenges;
 
   /// Theme selection tile
   ///
@@ -1148,6 +1232,12 @@ abstract class AppLocalizations {
   /// **'To confirm, type {word} below.'**
   String deleteAccountConfirmPrompt(String word);
 
+  /// Label for the account deletion confirmation field
+  ///
+  /// In en, this message translates to:
+  /// **'Confirmation word'**
+  String get deleteAccountConfirmHint;
+
   /// Create a new group chat button
   ///
   /// In en, this message translates to:
@@ -1165,12 +1255,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Messages'**
   String get messages;
-
-  /// Label of the deletion confirmation text field
-  ///
-  /// In en, this message translates to:
-  /// **'Confirmation word'**
-  String get deleteAccountConfirmHint;
 
   /// Admin section header and tile in settings
   ///
@@ -1447,6 +1531,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not load challenges'**
   String get adminLoadError;
+
+  /// Button that starts the Google sign-in flow
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with Google'**
+  String get signInWithGoogle;
+
+  /// Separator label between login methods
+  ///
+  /// In en, this message translates to:
+  /// **'or'**
+  String get orDivider;
 
   /// Screen reader label for the tappable avatar
   ///

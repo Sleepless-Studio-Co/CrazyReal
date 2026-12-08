@@ -90,6 +90,8 @@ model Post {
   moderationStatus PostModerationStatus @default(PENDING)
   upVotes     UpVote[]
   reactions   PostReaction[]
+
+  @@unique([userId, challengeId])
   reports     PostReport[]
   shareLinks  ShareLink[]
 }
@@ -172,11 +174,18 @@ model ChallengeIdea {
 model User {
   id            Int            @id @default(autoincrement())
   email         String         @unique
-  password      String
+  // Null for accounts created through an external provider (Google).
+  password      String?
   username      String         @unique
+  // Google account identifier (`sub` claim), null for password accounts.
+  googleId      String?        @unique
   avatarUrl     String?
   avatarKey     String?
   isPrivate     Boolean        @default(false)
+  notifyGroupMessages       Boolean @default(true)
+  notifyChallengeReminders  Boolean @default(true)
+  notifyFriendRequests      Boolean @default(true)
+  notifyNewChallenges       Boolean @default(true)
   emailVerified Boolean        @default(false)
   emailVerifiedAt DateTime?
   createdAt     DateTime       @default(now())
@@ -185,6 +194,7 @@ model User {
   banReason     String?
   bannedAt      DateTime?
   posts         Post[]
+  createdChallenges Challenge[]
   challengeIdeas ChallengeIdea[]
   challengeRegistrations ChallengeRegistration[]
   upVotes       UpVote[]
@@ -196,7 +206,19 @@ model User {
   receivedRequests Friendship[] @relation("ReceivedRequests")
   participants     Participant[]
   messages         Message[]
-  createdChallenges Challenge[]
+  deviceTokens     DeviceToken[]
+}
+
+model DeviceToken {
+  id        Int      @id @default(autoincrement())
+  token     String   @unique
+  platform  String
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
 }
 
 model EmailVerificationToken {

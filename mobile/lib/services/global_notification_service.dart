@@ -1,11 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
-import 'package:socket_io_client/socket_io_client.dart' as IO;
+import 'package:socket_io_client/socket_io_client.dart' as io;
 import '../auth/auth_service.dart';
 import '../l10n/app_localizations.dart';
+import '../main.dart';
 import '../utils/challenge_locale.dart';
 import '../utils/media_url.dart';
 import 'notification_service.dart';
-import '../main.dart';
 
 class GlobalNotificationService {
   GlobalNotificationService._internal();
@@ -14,7 +16,7 @@ class GlobalNotificationService {
   factory GlobalNotificationService() => _instance;
 
   final AuthService _authService = AuthService();
-  IO.Socket? _socket;
+  io.Socket? _socket;
   void Function(String? reason)? _onUserBanned;
 
   void setUserBannedHandler(void Function(String? reason) handler) {
@@ -29,9 +31,9 @@ class GlobalNotificationService {
 
     // Use a decoded token to get userId if possible, or just send token
     // For this implementation, we'll assume the backend gets the user from the token.
-    _socket = IO.io(
+    _socket = io.io(
       '$apiBaseUrl/notifications',
-      IO.OptionBuilder()
+      io.OptionBuilder()
           .setTransports(['websocket'])
           .setAuth({'token': token})
           .disableAutoConnect()
@@ -52,23 +54,12 @@ class GlobalNotificationService {
         final map = Map<String, dynamic>.from(data as Map);
         final username = map['requesterUsername'] as String;
 
-        final context = navigatorKey.currentContext;
-        String title = 'Demande d\'ami';
-        String body = '$username vous a envoyé une demande d\'ami';
-
-        if (context != null) {
-          final l10n = AppLocalizations.of(context);
-          if (l10n != null) {
-            title = l10n.notificationFriendRequestTitle;
-            body = l10n.notificationFriendRequestBody(username);
-          }
-        }
-
-        NotificationService().showNotification(
-          title: title,
-          body: body,
+        unawaited(NotificationService().showNotification(
+          id: 'friend-$username'.hashCode,
+          title: "Demande d'ami",
+          body: '$username vous a envoyé une demande d\'ami',
           channelId: 'friend_requests',
-        );
+        ));
       } catch (e) {
         debugPrint('[notif-socket] error parsing friendRequestReceived: $e');
       }
@@ -88,12 +79,12 @@ class GlobalNotificationService {
             body = l10n.notificationChallengeCreatedBody(title);
           }
         }
-        NotificationService().showNotification(
+        unawaited(NotificationService().showNotification(
           id: _notificationId(map['challengeId'], 100000),
           title: notificationTitle,
           body: body,
           channelId: 'challenges',
-        );
+        ));
       } catch (e) {
         debugPrint('[notif-socket] error parsing challengeCreated: $e');
       }
@@ -103,7 +94,8 @@ class GlobalNotificationService {
       try {
         final map = Map<String, dynamic>.from(data as Map);
         final title = localizedNotificationTitle(map);
-        final hours = map['hoursRemaining'] as int? ?? 0;
+        final hours =
+            int.tryParse(map['hoursRemaining']?.toString() ?? '') ?? 0;
         final context = navigatorKey.currentContext;
         var notificationTitle = 'Défi bientôt terminé';
         var body = '$title : plus que $hours h restantes';
@@ -114,13 +106,13 @@ class GlobalNotificationService {
             body = l10n.notificationChallengeReminderBody(hours, title);
           }
         }
-        NotificationService().showNotification(
+        unawaited(NotificationService().showNotification(
           id: _notificationId(
               map['challengeId'], hours == 24 ? 200000 : 300000),
           title: notificationTitle,
           body: body,
           channelId: 'challenges',
-        );
+        ));
       } catch (e) {
         debugPrint('[notif-socket] error parsing challengeReminder: $e');
       }
