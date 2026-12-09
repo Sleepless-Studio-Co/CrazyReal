@@ -327,9 +327,14 @@ class _FollowButtonState extends State<_FollowButton> {
     final l10n = AppLocalizations.of(context)!;
     final profile = widget.profile;
 
+    // Disabled buttons default to a faded color that fails the contrast audit.
+    final statusStyle = OutlinedButton.styleFrom(
+      disabledForegroundColor: context.paper.inkMuted,
+    );
     if (profile.isFriend) {
       return OutlinedButton.icon(
         onPressed: null,
+        style: statusStyle,
         icon: const Icon(Icons.check),
         label: Text(l10n.profileFollowing),
       );
@@ -337,6 +342,7 @@ class _FollowButtonState extends State<_FollowButton> {
     if (profile.friendshipStatus == 'PENDING') {
       return OutlinedButton.icon(
         onPressed: null,
+        style: statusStyle,
         icon: const Icon(Icons.schedule),
         label: Text(l10n.profileRequestPending),
       );
