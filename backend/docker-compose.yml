@@ -16,7 +16,7 @@ services:
       # Firebase Admin can resolve IPv6 first, which is unreachable in some Docker hosts.
       - NODE_OPTIONS=--dns-result-order=ipv4first
       # L'URL de connexion à la base de données (utilise le nom du service "db" comme hôte)
-      - DATABASE_URL=postgresql://crazyuser:crazypassword@db:5432/crazydb?schema=public
+      - DATABASE_URL=postgresql://crazyuser:${POSTGRES_PASSWORD:-crazypassword}@db:5432/crazydb?schema=public
     depends_on:
       - db
 
@@ -26,10 +26,14 @@ services:
     restart: always
     environment:
       POSTGRES_USER: crazyuser
-      POSTGRES_PASSWORD: crazypassword
+      # Le mot de passe n'est lu qu'à la création du volume : sur une base
+      # existante, le changer aussi avec ALTER USER crazyuser PASSWORD '...'.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-crazypassword}
       POSTGRES_DB: crazydb
     ports:
-      - "5432:5432"
+      # Audit prod #1 : jamais publié sur Internet (Docker passe outre UFW).
+      # Accès depuis la machine ou par tunnel SSH : ssh -L 5432:localhost:5432
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
@@ -38,9 +42,10 @@ services:
     image: dpage/pgadmin4
     environment:
       PGADMIN_DEFAULT_EMAIL: admin@crazyreal.com
-      PGADMIN_DEFAULT_PASSWORD: admin
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-admin}
     ports:
-      - "5050:80"
+      # Audit prod #2 : uniquement en local / tunnel SSH (ssh -L 5050:localhost:5050).
+      - "127.0.0.1:5050:80"
     depends_on:
       - db
 
