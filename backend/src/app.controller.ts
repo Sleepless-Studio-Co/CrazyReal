@@ -595,7 +595,7 @@ export class AppController {
       // Le feed global temps réel ne reçoit que les posts globaux ; les posts de
     // défis de groupe restent dans le feed privé du groupe (rafraîchi au pull).
       if (currentChallenge.conversationId == null && currentChallenge.latitude == null) {
-      this.feedGateway.broadcastNewPost(formattedPost);
+      this.feedGateway.broadcastNewPost(post);
       console.log('[posts] created', post.id, file.filename, mediaType);
       }
 
