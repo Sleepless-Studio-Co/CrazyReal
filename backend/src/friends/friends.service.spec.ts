@@ -117,7 +117,7 @@ describe('FriendsService', () => {
           data: { userId: 1, friendId: 2, status: 'ACCEPTED' },
         }),
       );
-      expect(notificationGateway.sendToUser).not.toHaveBeenCalled();
+      expect(notificationGateway.sendToUsers).not.toHaveBeenCalled();
     });
 
     it('should create a pending request when target is private and no relation exists', async () => {
