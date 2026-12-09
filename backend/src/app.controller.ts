@@ -14,7 +14,10 @@ import {
   UploadedFile,
   UseInterceptors,
   UseGuards,
+  UnsupportedMediaTypeException,
 } from '@nestjs/common';
+import { randomUUID } from 'crypto';
+import { detectMediaFile } from './media/file-signature';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiTags,
@@ -436,7 +439,12 @@ export class AppController {
         '-ac', '2',
         '-movflags', '+faststart',
         normalizedPath,
-      ]);
+      ], {
+        // Une vidéo piégée ou énorme ne doit pas bloquer le CPU indéfiniment.
+        // ponytail: transcodage dans la requête ; file de jobs (BullMQ) si la charge monte.
+        timeout: 120_000,
+        killSignal: 'SIGKILL',
+      });
       await fs.unlink(file.path);
       await fs.rename(normalizedPath, outputPath);
       file.filename = outputFilename;
@@ -499,7 +507,7 @@ export class AppController {
       const hasAllowedExtension = allowedExtensions.includes(extension);
 
       if (!hasAllowedMimeType && !hasAllowedExtension) {
-        callback(new Error('Unsupported media type'), false);
+        callback(new UnsupportedMediaTypeException('Unsupported media type'), false);
         return;
       }
       callback(null, true);
@@ -507,7 +515,8 @@ export class AppController {
     storage: diskStorage({
       destination: './uploads',
       filename: (req, file, callback) => {
-        const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
+        // Nom impossible à deviner (S2/S9), contrairement à date + Math.random.
+        const uniqueSuffix = randomUUID();
         const originalExtension = extname(file.originalname).toLowerCase();
         const isVideo = file.mimetype.startsWith('video/') || [
           '.mp4',
@@ -539,6 +548,11 @@ export class AppController {
 
     const mediaType = this.resolveMediaType(file.mimetype, file.originalname);
     try {
+      // S9 : le contenu doit correspondre au type annoncé.
+      const detected = await detectMediaFile(file.path);
+      if (detected !== (mediaType === MediaType.VIDEO ? 'video' : 'image')) {
+        throw new UnsupportedMediaTypeException('Unsupported media type');
+      }
       if (mediaType === MediaType.VIDEO) {
         await this.normalizeVideo(file);
       }
@@ -581,7 +595,7 @@ export class AppController {
       // Le feed global temps réel ne reçoit que les posts globaux ; les posts de
     // défis de groupe restent dans le feed privé du groupe (rafraîchi au pull).
       if (currentChallenge.conversationId == null && currentChallenge.latitude == null) {
-      this.feedGateway.broadcastNewPost(formattedPost);
+      this.feedGateway.broadcastNewPost(post);
       console.log('[posts] created', post.id, file.filename, mediaType);
       }
 

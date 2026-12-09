@@ -9,11 +9,11 @@ import 'models/feed_post.dart';
 import 'services/api_exception.dart';
 import 'services/feed_service.dart';
 import 'top_posts_page.dart';
-import 'utils/challenge_locale.dart';
 import 'utils/media_url.dart';
 import 'widgets/post_card.dart';
 import 'widgets/post_card_skeleton.dart';
 import 'widgets/paper.dart';
+import 'services/socket_auth.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({
@@ -303,44 +303,31 @@ class HomePageState extends State<HomePage> {
   void _initSocket() {
     _socket = IO.io(
       '$apiBaseUrl/feed',
-      IO.OptionBuilder()
+      withFreshAuth(IO.OptionBuilder())
           .setTransports(['websocket'])
           .disableAutoConnect()
           .build(),
     );
+    reconnectOnServerDisconnect(_socket!);
 
     _socket!.connect();
     _socket!.on('newPost', _handleNewPost);
   }
 
+  /// Le socket n'envoie plus que { id, challengeId } (audit S1) : le contenu
+  /// est rechargé par REST, qui applique les règles de visibilité.
   void _handleNewPost(dynamic data) {
-    if (!_isActive || !mounted) return;
-
-    try {
-      final json = Map<String, dynamic>.from(data as Map);
-      // Le socket diffuse le même post à tout le monde : on traduit le défi
-      // ici, comme le backend le fait pour les réponses HTTP.
-      final challenge = json['challenge'];
-      if (challenge is Map) {
-        json['challenge'] =
-            localizeChallengeJson(Map<String, dynamic>.from(challenge));
-      }
-      final post = FeedPost.fromJson(json);
-      if (!_isPostVisibleForCurrentFilter(post)) return;
-      if (_posts.any((existing) => existing.id == post.id)) return;
-
-      setState(() {
-        _posts = [post, ..._posts];
-        _errorMessage = null;
-      });
-    } catch (_) {
-      refreshFeed(showLoading: false);
+    if (!_isActive || !mounted || data is! Map) return;
+    final id = data['id'];
+    final challengeId = data['challengeId'];
+    if (_posts.any((existing) => existing.id == id)) return;
+    if (challengeId is! int || !_isChallengeInCurrentFilter(challengeId)) {
+      return;
     }
+    refreshFeed(showLoading: false);
   }
 
-  bool _isPostVisibleForCurrentFilter(FeedPost post) {
-    final challengeId = post.challenge?.id;
-    if (challengeId == null) return false;
+  bool _isChallengeInCurrentFilter(int challengeId) {
     if (_selectedChallengeId != -1) {
       return challengeId == _selectedChallengeId;
     }

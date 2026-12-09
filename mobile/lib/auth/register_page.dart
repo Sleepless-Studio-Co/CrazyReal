@@ -90,7 +90,9 @@ class _RegisterPageState extends State<RegisterPage> {
                     if (value == null || value.isEmpty) {
                       return AppLocalizations.of(context)!.pleaseEnterUsername;
                     }
-                    if (value.length < 3) {
+                    // Même règle que l'API (RegisterDto.USERNAME_PATTERN).
+                    if (!RegExp(r'^[A-Za-z0-9_.]{3,24}$')
+                        .hasMatch(value.trim())) {
                       return AppLocalizations.of(context)!.usernameTooShort;
                     }
                     return null;
@@ -126,7 +128,7 @@ class _RegisterPageState extends State<RegisterPage> {
                     if (value == null || value.isEmpty) {
                       return AppLocalizations.of(context)!.pleaseEnterPassword;
                     }
-                    if (value.length < 6) {
+                    if (value.length < 8) {
                       return AppLocalizations.of(context)!.passwordTooShort;
                     }
                     return null;

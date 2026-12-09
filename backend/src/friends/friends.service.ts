@@ -226,17 +226,30 @@ export class FriendsService {
         status: 'ACCEPTED',
         OR: [{ userId: userId }, { friendId: userId }],
       },
+      // S6 : jamais l'email, le rôle ni les dates de vérification d'un ami.
       include: {
-        requester: true,
-        receiver: true,
+        requester: {
+          select: {
+            id: true,
+            username: true,
+            avatarUrl: true,
+            avatarKey: true,
+          },
+        },
+        receiver: {
+          select: {
+            id: true,
+            username: true,
+            avatarUrl: true,
+            avatarKey: true,
+          },
+        },
       },
     });
 
-    return friendships.map((f) => {
-      const friend = f.userId === userId ? f.receiver : f.requester;
-      const { password, ...friendData } = friend;
-      return friendData;
-    });
+    return friendships.map((f) =>
+      f.userId === userId ? f.receiver : f.requester,
+    );
   }
 
   async getPendingRequests(userId: number) {
@@ -246,17 +259,21 @@ export class FriendsService {
         status: 'PENDING',
       },
       include: {
-        requester: true,
+        requester: {
+          select: {
+            id: true,
+            username: true,
+            avatarUrl: true,
+            avatarKey: true,
+          },
+        },
       },
     });
 
-    return requests.map((req) => {
-      const { password, ...requesterData } = req.requester;
-      return {
-        requestId: req.id,
-        requester: requesterData,
-        createdAt: req.createdAt,
-      };
-    });
+    return requests.map((req) => ({
+      requestId: req.id,
+      requester: req.requester,
+      createdAt: req.createdAt,
+    }));
   }
 }

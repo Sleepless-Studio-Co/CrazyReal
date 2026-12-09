@@ -689,7 +689,7 @@ abstract class AppLocalizations {
   /// Validation message for short username
   ///
   /// In en, this message translates to:
-  /// **'Username must be at least 3 characters'**
+  /// **'Username must be 3 to 24 characters: letters, digits, _ or .'**
   String get usernameTooShort;
 
   /// Validation message for email
@@ -713,7 +713,7 @@ abstract class AppLocalizations {
   /// Validation message for short password
   ///
   /// In en, this message translates to:
-  /// **'Password must be at least 6 characters'**
+  /// **'Password must be at least 8 characters'**
   String get passwordTooShort;
 
   /// Validation message for confirm password

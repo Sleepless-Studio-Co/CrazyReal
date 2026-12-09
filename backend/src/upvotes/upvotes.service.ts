@@ -8,44 +8,24 @@ import {
   formatPostWithUpvotes,
   postIncludeWithUpvotes,
 } from '../posts/post.utils';
+import { visiblePostWhere } from '../posts/post-visibility';
 import { PostModerationStatus } from '@prisma/client';
 
 @Injectable()
 export class UpVotesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async getAcceptedFriendIds(userId: number): Promise<number[]> {
-    const friendships = await this.prisma.friendship.findMany({
-      where: {
-        status: 'ACCEPTED',
-        OR: [{ userId }, { friendId: userId }],
-      },
-    });
-
-    return friendships.map((friendship) =>
-      friendship.userId === userId ? friendship.friendId : friendship.userId,
-    );
-  }
-
   private async assertPostInFeed(userId: number, postId: number) {
-    const post = await this.prisma.post.findUnique({
-      where: { id: postId },
-      select: { id: true, userId: true, user: { select: { isPrivate: true } } },
+    const post = await this.prisma.post.findFirst({
+      where: {
+        id: postId,
+        ...(await visiblePostWhere(this.prisma, userId)),
+      },
+      select: { id: true, isGhosted: true },
     });
-
     if (!post) {
       throw new NotFoundException('Post introuvable.');
     }
-
-    if (post.userId === userId || !post.user.isPrivate) {
-      return post;
-    }
-
-    const friendIds = await this.getAcceptedFriendIds(userId);
-    if (!friendIds.includes(post.userId)) {
-      throw new NotFoundException('Post introuvable.');
-    }
-
     return post;
   }
 
@@ -126,11 +106,7 @@ export class UpVotesService {
   }
 
   async reportPost(userId: number, postId: number) {
-    const post = await this.prisma.post.findUnique({
-      where: { id: postId },
-      select: { id: true, isGhosted: true },
-    });
-    if (!post) throw new NotFoundException('Post introuvable.');
+    const post = await this.assertPostInFeed(userId, postId);
 
     await this.prisma.postReport.upsert({
       where: { userId_postId: { userId, postId } },
@@ -138,7 +114,9 @@ export class UpVotesService {
       update: {},
     });
 
-    const reportCount = await this.prisma.postReport.count({ where: { postId } });
+    const reportCount = await this.prisma.postReport.count({
+      where: { postId },
+    });
     if (reportCount >= 5 && !post.isGhosted) {
       await this.prisma.post.update({
         where: { id: postId },
@@ -149,6 +127,10 @@ export class UpVotesService {
       });
     }
 
-    return { reported: true, reportCount, isGhosted: reportCount >= 5 || post.isGhosted };
+    return {
+      reported: true,
+      reportCount,
+      isGhosted: reportCount >= 5 || post.isGhosted,
+    };
   }
 }

@@ -2,6 +2,8 @@ import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { NotificationGateway } from './notification.gateway';
 import { PrismaService } from '../prisma/prisma.service';
+import { PushService } from './push.service';
+import { extractSocketToken } from '../auth/ws-auth';
 
 describe('NotificationGateway', () => {
   let gateway: NotificationGateway;
@@ -23,12 +25,13 @@ describe('NotificationGateway', () => {
       jwtService as unknown as JwtService,
       configService as unknown as ConfigService,
       prisma as unknown as PrismaService,
+      {} as PushService,
     );
     gateway.server = server as any;
   });
 
   describe('extractToken', () => {
-    const extract = (client: any) => (gateway as any).extractToken(client);
+    const extract = (client: any) => extractSocketToken(client);
 
     it('returns the raw token when no Bearer prefix is present', () => {
       expect(extract({ handshake: { auth: { token: 'abc' } } })).toBe('abc');

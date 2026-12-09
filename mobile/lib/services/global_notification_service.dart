@@ -8,6 +8,7 @@ import '../main.dart';
 import '../utils/challenge_locale.dart';
 import '../utils/media_url.dart';
 import 'notification_service.dart';
+import 'socket_auth.dart';
 
 class GlobalNotificationService {
   GlobalNotificationService._internal();
@@ -33,12 +34,12 @@ class GlobalNotificationService {
     // For this implementation, we'll assume the backend gets the user from the token.
     _socket = io.io(
       '$apiBaseUrl/notifications',
-      io.OptionBuilder()
+      withFreshAuth(io.OptionBuilder())
           .setTransports(['websocket'])
-          .setAuth({'token': token})
           .disableAutoConnect()
           .build(),
     );
+    reconnectOnServerDisconnect(_socket!);
 
     _socket!.onConnect((_) => debugPrint('[notif-socket] connected'));
 

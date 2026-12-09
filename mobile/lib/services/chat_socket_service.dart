@@ -4,6 +4,7 @@ import 'package:socket_io_client/socket_io_client.dart' as io;
 import '../auth/auth_service.dart';
 import 'notification_service.dart';
 import '../utils/media_url.dart';
+import 'socket_auth.dart';
 
 /// Socket temps réel unique et persistant pour tout le chat.
 ///
@@ -58,9 +59,8 @@ class ChatSocketService {
     // (mêmes réglages que le socket du feed, qui est stable).
     final socket = io.io(
       '$apiBaseUrl/chat',
-      io.OptionBuilder()
+      withFreshAuth(io.OptionBuilder())
           .setTransports(['websocket'])
-          .setAuth({'token': token})
           .enableReconnection()
           .setReconnectionDelay(1000)
           .setReconnectionAttempts(999)
@@ -68,6 +68,7 @@ class ChatSocketService {
           .build(),
     );
     _socket = socket;
+    reconnectOnServerDisconnect(socket);
 
     socket.onConnect((_) {
       debugPrint('[chat-socket] connecté id=${socket.id}');
