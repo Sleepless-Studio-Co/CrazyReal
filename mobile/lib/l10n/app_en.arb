@@ -399,7 +399,7 @@
     "description": "Validation message for username"
   },
 
-  "usernameTooShort": "Username must be at least 3 characters",
+  "usernameTooShort": "Username must be 3 to 24 characters: letters, digits, _ or .",
   "@usernameTooShort": {
     "description": "Validation message for short username"
   },
@@ -419,7 +419,7 @@
     "description": "Validation message for password"
   },
 
-  "passwordTooShort": "Password must be at least 6 characters",
+  "passwordTooShort": "Password must be at least 8 characters",
   "@passwordTooShort": {
     "description": "Validation message for short password"
   },

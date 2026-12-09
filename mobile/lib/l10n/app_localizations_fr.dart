@@ -323,7 +323,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get usernameTooShort =>
-      'Le nom d\'utilisateur doit contenir au moins 3 caractères';
+      'Le nom d\'utilisateur doit faire 3 à 24 caractères : lettres, chiffres, _ ou .';
 
   @override
   String get pleaseEnterEmail => 'Veuillez entrer votre email';
@@ -336,7 +336,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get passwordTooShort =>
-      'Le mot de passe doit contenir au moins 6 caractères';
+      'Le mot de passe doit contenir au moins 8 caractères';
 
   @override
   String get pleaseConfirmPassword => 'Veuillez confirmer votre mot de passe';
