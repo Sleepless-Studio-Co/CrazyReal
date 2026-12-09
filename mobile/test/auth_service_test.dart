@@ -38,4 +38,38 @@ void main() {
       expect(await secureStorage.read(key: 'refresh_token'), 'refresh-token');
     });
   });
+
+  group('AuthService refresh rotation (S8)', () {
+    test('stores the rotated refresh token and refreshes only once concurrently',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      const secureStorage = FlutterSecureStorage();
+      await secureStorage.delete(key: 'access_token');
+      await secureStorage.write(key: 'refresh_token', value: 'old-refresh');
+
+      var calls = 0;
+      final client = MockClient((request) async {
+        calls++;
+        expect(jsonDecode(request.body)['refresh_token'], 'old-refresh');
+        return http.Response(
+          jsonEncode({
+            'access_token': 'new-access',
+            'refresh_token': 'new-refresh',
+          }),
+          200,
+        );
+      });
+
+      final authService =
+          AuthService(client: client, secureStorage: secureStorage);
+      final tokens = await Future.wait([
+        authService.getFreshAccessToken(),
+        authService.getFreshAccessToken(),
+      ]);
+
+      expect(tokens, ['new-access', 'new-access']);
+      expect(calls, 1);
+      expect(await secureStorage.read(key: 'refresh_token'), 'new-refresh');
+    });
+  });
 }

@@ -515,7 +515,44 @@ class AuthService {
     await prefs.remove(_userKey);
   }
 
-  Future<String?> _refreshAccessToken(String refreshToken) async {
+  // static : AuthService est instancié à plusieurs endroits.
+  static Future<String?>? _refreshInFlight;
+
+  /// Le serveur fait tourner le refresh token à chaque appel (S8) : deux
+  /// refresh simultanés avec le même token, et le second serait refusé. On
+  /// partage donc l'appel en cours.
+  Future<String?> _refreshAccessToken(String refreshToken) {
+    return _refreshInFlight ??= _doRefreshAccessToken(refreshToken)
+        .whenComplete(() => _refreshInFlight = null);
+  }
+
+  /// Token d'accès valable au moins 30 s, rafraîchi sinon. Pour les sockets,
+  /// que le serveur coupe à l'expiration du token (S13).
+  Future<String?> getFreshAccessToken() async {
+    final current = await _secureStorage.read(key: _accessTokenKey);
+    if (current != null && !_expiresSoon(current)) return current;
+    final refreshToken = await _secureStorage.read(key: _refreshTokenKey);
+    if (refreshToken == null || refreshToken.isEmpty) return current;
+    return await _refreshAccessToken(refreshToken) ?? current;
+  }
+
+  static bool _expiresSoon(String jwt) {
+    try {
+      final payload = jwt.split('.')[1];
+      final json = jsonDecode(
+        utf8.decode(base64Url.decode(base64Url.normalize(payload))),
+      ) as Map<String, dynamic>;
+      final exp = json['exp'];
+      if (exp is! num) return false;
+      final expiry = DateTime.fromMillisecondsSinceEpoch(exp.toInt() * 1000);
+      return DateTime.now()
+          .isAfter(expiry.subtract(const Duration(seconds: 30)));
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<String?> _doRefreshAccessToken(String refreshToken) async {
     try {
       final response = await _client.post(
         Uri.parse('$baseUrl/auth/refresh'),
@@ -534,7 +571,12 @@ class AuthService {
         return null;
       }
 
-      await _saveTokens(accessToken, refreshToken);
+      // Nouveau refresh token (rotation). Repli sur l'ancien pour une API
+      // pas encore à jour.
+      final newRefreshToken =
+          _extractToken(data, ['refresh_token', 'refreshToken']) ??
+              refreshToken;
+      await _saveTokens(accessToken, newRefreshToken);
       return accessToken;
     } catch (_) {
       return null;
