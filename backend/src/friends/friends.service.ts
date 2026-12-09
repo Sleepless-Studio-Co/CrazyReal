@@ -54,33 +54,35 @@ export class FriendsService {
       throw new BadRequestException('Une demande ou une relation existe déjà.');
     }
 
-    // Étape C : Créer la demande
+    // Étape C : Créer la demande. Compte public = abonnement immédiat.
     const friendship = await this.prisma.friendship.create({
       data: {
         userId: currentUserId,
         friendId: friendId,
-        status: 'PENDING',
+        status: targetUser.isPrivate ? 'PENDING' : 'ACCEPTED',
       },
       include: {
         requester: { select: { username: true } },
       },
     });
 
-    // Notify target user
-    await this.notificationGateway.sendToUsers(
-      [friendId],
-      'friendRequestReceived',
-      { requesterUsername: friendship.requester.username },
-      'notifyFriendRequests',
-    );
-    await this.pushService?.sendToUsers(
-      [friendId],
-      "Demande d'ami",
-      `${friendship.requester.username} vous a envoyé une demande d\'ami`,
-      'friend_requests',
-      { event: 'friendRequestReceived', channelId: 'friend_requests' },
-      'notifyFriendRequests',
-    );
+    // Notify target user (only for real requests; public follows are silent)
+    if (friendship.status === 'PENDING') {
+      await this.notificationGateway.sendToUsers(
+        [friendId],
+        'friendRequestReceived',
+        { requesterUsername: friendship.requester.username },
+        'notifyFriendRequests',
+      );
+      await this.pushService?.sendToUsers(
+        [friendId],
+        "Demande d'ami",
+        `${friendship.requester.username} vous a envoyé une demande d\'ami`,
+        'friend_requests',
+        { event: 'friendRequestReceived', channelId: 'friend_requests' },
+        'notifyFriendRequests',
+      );
+    }
 
     return friendship;
   }
