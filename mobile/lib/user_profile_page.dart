@@ -4,6 +4,7 @@ import 'l10n/app_localizations.dart';
 import 'models/feed_post.dart';
 import 'services/api_exception.dart';
 import 'services/feed_service.dart';
+import 'services/friend_service.dart';
 import 'utils/media_url.dart';
 import 'widgets/paper.dart';
 import 'widgets/post_card.dart';
@@ -29,6 +30,7 @@ class UserProfilePage extends StatefulWidget {
 
 class _UserProfilePageState extends State<UserProfilePage> {
   final FeedService _feedService = FeedService();
+  final FriendService _friendService = FriendService();
   UserProfile? _profile;
   String? _error;
 
@@ -61,7 +63,35 @@ class _UserProfilePageState extends State<UserProfilePage> {
 
     return Scaffold(
       backgroundColor: context.paper.bg,
-      appBar: paperAppBar(context, title: profile?.user.username ?? ''),
+      appBar: paperAppBar(
+        context,
+        title: profile?.user.username ?? '',
+        actions: profile == null || profile.isSelf
+            ? null
+            : [
+                PopupMenuButton<String>(
+                  onSelected: (value) async {
+                    if (value != 'block') return;
+                    try {
+                      await _friendService.blockUser(profile.user.username);
+                      if (mounted) Navigator.of(context).pop();
+                    } catch (e) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(e.toString())),
+                        );
+                      }
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: 'block',
+                      child: Text(l10n.blockUser),
+                    ),
+                  ],
+                ),
+              ],
+      ),
       body: profile == null
           ? (_error == null
               ? Center(
@@ -94,6 +124,11 @@ class _UserProfilePageState extends State<UserProfilePage> {
                           ? null
                           : (profile.streak?.participatedEditions ??
                               profile.posts.length),
+                      action:
+                          profile.isSelf ||
+                              profile.friendshipStatus == 'BLOCKED'
+                          ? null
+                          : _FollowButton(profile: profile, onChanged: _load),
                     ),
                   ),
                   if (!profile.isLocked && profile.streak != null)
@@ -179,6 +214,74 @@ class _UserProfilePageState extends State<UserProfilePage> {
         ),
       ),
     ];
+  }
+}
+
+/// Public account: follow at once. Private account: friend request.
+/// ponytail: no unfollow yet, add a DELETE /friends endpoint when needed.
+class _FollowButton extends StatefulWidget {
+  const _FollowButton({required this.profile, required this.onChanged});
+
+  final UserProfile profile;
+  final Future<void> Function() onChanged;
+
+  @override
+  State<_FollowButton> createState() => _FollowButtonState();
+}
+
+class _FollowButtonState extends State<_FollowButton> {
+  bool _busy = false;
+
+  Future<void> _send() async {
+    setState(() => _busy = true);
+    try {
+      await FriendService().sendRequest(widget.profile.user.username);
+      await widget.onChanged();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e is ApiException ? e.message : e.toString())),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final profile = widget.profile;
+
+    // Disabled buttons default to a faded color that fails the contrast audit.
+    final statusStyle = OutlinedButton.styleFrom(
+      disabledForegroundColor: context.paper.inkMuted,
+    );
+    if (profile.isFriend) {
+      return OutlinedButton.icon(
+        onPressed: null,
+        style: statusStyle,
+        icon: const Icon(Icons.check),
+        label: Text(l10n.profileFollowing),
+      );
+    }
+    if (profile.friendshipStatus == 'PENDING') {
+      return OutlinedButton.icon(
+        onPressed: null,
+        style: statusStyle,
+        icon: const Icon(Icons.schedule),
+        label: Text(l10n.profileRequestPending),
+      );
+    }
+    return FilledButton.icon(
+      onPressed: _busy ? null : _send,
+      style: FilledButton.styleFrom(backgroundColor: context.paper.accent),
+      icon: Icon(
+        profile.isPrivate ? Icons.person_add_alt_1 : Icons.add,
+      ),
+      label: Text(
+        profile.isPrivate ? l10n.profileRequestFriend : l10n.profileFollow,
+      ),
+    );
   }
 }
 

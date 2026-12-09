@@ -14,6 +14,7 @@ Projet **EIP** (Epitech) — monorepo **Flutter** (client) + **NestJS** (API).
 - [Prérequis](#prérequis)
 - [Démarrage rapide](#démarrage-rapide)
 - [Configuration](#configuration)
+- [Notifications push Firebase](#notifications-push-firebase)
 - [Backend (API)](#backend-api)
 - [Application mobile](#application-mobile)
 - [API REST (aperçu)](#api-rest-aperçu)
@@ -33,7 +34,7 @@ Projet **EIP** (Epitech) — monorepo **Flutter** (client) + **NestJS** (API).
 | **Challenges** | Défis hebdomadaires et spéciaux, actifs sur une fenêtre temporelle définie |
 | **Administration** | Page mobile réservée aux admins pour créer, modifier, activer/désactiver et supprimer les défis globaux |
 | **Publications** | Prise de photo via la caméra, upload lié au challenge en cours, fil d’actualité |
-| **Comptes** | Inscription, connexion JWT (access + refresh), profil et avatars |
+| **Comptes** | Inscription, connexion JWT (access + refresh), connexion Google (SSO), profil et avatars |
 | **Amis** | Demandes, acceptation, liste d’amis |
 | **Chat** | Conversations 1-à-1 et groupes, messages via REST + notifications WebSocket |
 | **i18n** | Interface mobile FR / EN ; messages API localisés (EN par défaut) |
@@ -44,7 +45,7 @@ Projet **EIP** (Epitech) — monorepo **Flutter** (client) + **NestJS** (API).
 
 | Couche | Technologies |
 |--------|----------------|
-| **Mobile** | Flutter 3.x, Dart 3.5+, `http`, `socket_io_client`, `camera`, `flutter_dotenv` |
+| **Mobile** | Flutter 3.x, Dart 3.5+, `http`, `socket_io_client`, `camera`, `google_sign_in`, `flutter_dotenv` |
 | **Backend** | NestJS 11, Prisma 6, PostgreSQL 15, Passport JWT, Socket.io |
 | **Outils** | Docker Compose, Swagger, semantic-release (tags) |
 
@@ -136,10 +137,12 @@ Fichier : `backend/.env` (voir `backend/.env.example`).
 | `JWT_SECRET` | Secret de signature JWT | Générer avec `openssl rand -base64 32` |
 | `JWT_ACCESS_EXPIRATION` | Durée du token d’accès | `15m` |
 | `JWT_REFRESH_EXPIRATION` | Durée du refresh token | `30d` |
+| `FIREBASE_SERVICE_ACCOUNT` | JSON du compte de service Firebase Admin |
 | `BOOTSTRAP_ADMIN` | Créer un compte admin au démarrage | `true` / absent |
 | `BOOTSTRAP_ADMIN_EMAIL` | Email admin (si bootstrap actif) | `admin@example.com` |
 | `BOOTSTRAP_ADMIN_PASSWORD` | Mot de passe admin | *(à définir)* |
 | `BOOTSTRAP_ADMIN_USERNAME` | Pseudo admin | `admin` |
+| `GOOGLE_CLIENT_ID` | Audiences acceptées pour les ID tokens Google (séparées par des virgules) | `xxxx.apps.googleusercontent.com` |
 
 Avec **Docker Compose**, `DATABASE_URL` est déjà injectée :
 
@@ -154,6 +157,8 @@ Fichier : `mobile/.env` (voir `mobile/.env.example`).
 | Variable | Description |
 |----------|-------------|
 | `API_BASE_URL` | URL de base de l’API (sans slash final) |
+| `GOOGLE_SERVER_CLIENT_ID` | ID client OAuth **Web** (obligatoire sur Android) |
+| `GOOGLE_CLIENT_ID` | ID client OAuth **iOS** (optionnel si défini dans `Info.plist`) |
 
 Exemples :
 
@@ -167,6 +172,88 @@ API_BASE_URL=http://10.0.2.2:3000
 # Appareil physique (même réseau Wi‑Fi)
 API_BASE_URL=http://192.168.1.42:3000
 ```
+
+## Notifications push Firebase
+
+Les notifications FCM nécessitent une configuration côté mobile et côté API.
+Le fichier `mobile/.env` contient uniquement l’URL de l’API : il ne suffit pas
+à configurer Firebase.
+
+### Configuration mobile
+
+Les fichiers suivants doivent être présents pour utiliser FCM sur Android :
+
+- `mobile/lib/firebase_options.dart`
+- `mobile/android/app/google-services.json`
+
+Chaque collaborateur doit avoir accès au projet Firebase `crazyreal`, puis
+exécuter depuis le dossier `mobile/` :
+
+```bash
+dart pub global activate flutterfire_cli
+npm install --global --prefix "$HOME/.local" firebase-tools
+export PATH="$PATH:$HOME/.pub-cache/bin:$HOME/.local/bin"
+firebase login
+flutterfire configure --project=crazyreal
+flutter clean
+flutter pub get
+```
+
+Si le projet Firebase n’est pas visible, il faut être ajouté au projet avec un
+rôle Firebase/Google Cloud suffisant. Les fichiers générés doivent correspondre
+au projet `crazyreal` et à l’application Android `com.example.mobile`.
+
+### Configuration backend
+
+Le backend utilise Firebase Admin pour envoyer les push. Un responsable du
+projet doit générer une clé dans **Firebase Console > Project settings >
+Service accounts > Generate new private key**, puis la transmettre via un
+canal sécurisé. Ne jamais committer cette clé.
+
+Dans `backend/.env`, ajouter le JSON complet sur une seule ligne :
+
+```env
+FIREBASE_SERVICE_ACCOUNT='{"type":"service_account","project_id":"crazyreal",...}'
+```
+
+Le fichier `backend/docker-compose.yml` charge automatiquement `backend/.env`.
+Après avoir modifié ce fichier, recréer le conteneur API :
+
+```bash
+cd backend
+docker compose up --build --force-recreate -d
+docker compose logs -f api
+```
+
+Le log ne doit pas contenir `FIREBASE_SERVICE_ACCOUNT is not configured`.
+
+### Vérification après installation
+
+```bash
+# Terminal 1
+cd backend
+docker compose up --build
+
+# Terminal 2
+cd mobile
+flutter run
+```
+
+Reconnecter l’utilisateur dans l’application après l’installation : son token
+FCM est alors enregistré automatiquement par l’API.
+
+### Connexion avec Google (SSO)
+
+Le bouton **« Se connecter avec Google »** de l’écran de connexion utilise le flux natif Google (`google_sign_in`) puis échange l’ID token auprès de l’API (`POST /auth/google`). Côté serveur, le token est vérifié avec `google-auth-library`, puis le compte est créé ou rattaché par email.
+
+Configuration (Google Cloud Console → *APIs & Services* → *Credentials*) :
+
+1. Créer un **ID client OAuth** de type **Web** → le renseigner dans `backend/.env` (`GOOGLE_CLIENT_ID`) **et** dans `mobile/.env` (`GOOGLE_SERVER_CLIENT_ID`). C’est l’audience du token et l’élément requis sur Android.
+2. Créer un **ID client OAuth** de type **iOS** → le renseigner dans `mobile/.env` (`GOOGLE_CLIENT_ID`) ou dans `ios/Runner/Info.plist`, et remplacer le champ `GIDClientID` ainsi que le scheme `CFBundleURLSchemes` (`com.googleusercontent.apps.<CLIENT_ID>` inversé).
+3. Sur **Android**, enregistrer le package de l’application (`applicationId`, par défaut `com.example.mobile`) et l’empreinte **SHA‑1** de la clé de signature (celle du debug pour le développement) dans la console Google.
+4. Plusieurs audiences peuvent être acceptées côté API : séparer les IDs par des virgules dans `GOOGLE_CLIENT_ID`.
+
+Les comptes Google disposent d’un `password` nul en base et leur email est marqué comme vérifié.
 
 ---
 
@@ -259,6 +346,7 @@ Documentation interactive : **GET** `/api` (Swagger).
 |---------|-------|------|-------------|
 | `POST` | `/auth/register` | Non | Inscription (`email`, `password`, `username`) |
 | `POST` | `/auth/login` | Non | Connexion |
+| `POST` | `/auth/google` | Non | Connexion / inscription via Google (`idToken`) |
 | `POST` | `/auth/refresh` | Non | Renouvellement du token |
 | `POST` | `/auth/logout` | Oui | Révocation du refresh token |
 | `GET` | `/auth/me` | Oui | Profil courant |

@@ -740,6 +740,18 @@
   "blockedUsers": "Utilisateurs bloqués",
   "@blockedUsers": { "description": "Tuile utilisateurs bloqués" },
 
+  "blockUser": "Bloquer l'utilisateur",
+  "@blockUser": { "description": "Action du profil pour bloquer un utilisateur" },
+
+  "unblock": "Débloquer",
+  "@unblock": { "description": "Bouton pour débloquer un utilisateur" },
+
+  "noBlockedUsers": "Tu n'as bloqué personne.",
+  "@noBlockedUsers": { "description": "Liste des utilisateurs bloqués vide" },
+
+  "userUnblocked": "Utilisateur débloqué.",
+  "@userUnblocked": { "description": "Confirmation après un déblocage" },
+
   "permissions": "Autorisations",
   "@permissions": { "description": "En-tête de section autorisations" },
 
@@ -748,6 +760,24 @@
 
   "accessibility": "Accessibilité",
   "@accessibility": { "description": "En-tête de section accessibilité" },
+
+  "notifications": "Notifications",
+  "@notifications": { "description": "En-tête de section notifications" },
+
+  "notificationGroupMessages": "Messages dans les groupes",
+  "@notificationGroupMessages": { "description": "Interrupteur des notifications de groupe" },
+
+  "notificationChallengeReminders": "Rappels de défi",
+  "@notificationChallengeReminders": { "description": "Interrupteur des rappels de défi" },
+
+  "notificationChallengeRemindersDesc": "Rappels à 24 heures et 1 heure",
+  "@notificationChallengeRemindersDesc": { "description": "Horaires des rappels de défi" },
+
+  "notificationFriendRequests": "Demandes d'amis",
+  "@notificationFriendRequests": { "description": "Interrupteur des demandes d'amis" },
+
+  "notificationNewChallenges": "Nouveaux défis",
+  "@notificationNewChallenges": { "description": "Interrupteur des nouveaux défis" },
 
   "theme": "Apparence",
   "@theme": { "description": "Tuile de choix du thème" },
@@ -929,7 +959,12 @@
   },
 
   "adminLoadError": "Impossible de charger les défis",
-  "@adminLoadError": { "description": "Erreur au chargement de la liste" },
+
+  "signInWithGoogle": "Se connecter avec Google",
+  "@signInWithGoogle": { "description": "Bouton de connexion via Google" },
+
+  "orDivider": "ou",
+  "@orDivider": { "description": "Séparateur entre les méthodes de connexion" },
 
   "viewProfile": "Voir le profil de {username}",
   "@viewProfile": {"description": "Libellé lecteur d'écran de l'avatar cliquable", "placeholders": {"username": {"type": "String"}}},
@@ -948,6 +983,11 @@
 
   "profilePrivateMessage": "Deviens ami avec cette personne pour voir ses défis.",
   "@profilePrivateMessage": {"description": "Explication profil privé"},
+
+  "profileFollow": "S'abonner",
+  "profileFollowing": "Abonné",
+  "profileRequestFriend": "Demander en ami",
+  "profileRequestPending": "Demande envoyée",
 
   "profileLoadError": "Impossible de charger le profil",
   "@profileLoadError": {"description": "Erreur de chargement du profil"},
@@ -1006,6 +1046,8 @@
   "topPostsEmpty": "Aucun défi terminé n'a encore reçu de vote.",
   "@topPostsEmpty": { "description": "Affiché quand la page des meilleurs défis est vide" },
 
+  "@adminLoadError": { "description": "Erreur au chargement de la liste" },
+
   "map": "Carte",
 
   "mapLocationDenied": "Localisation refusée : affichage de Paris.",
@@ -1046,5 +1088,14 @@
   "@mapParticipants": {"placeholders": {"count": {"type": "int"}}},
   "mapCompleted": "{count, plural, =0{Pas encore réalisé} =1{1 l'a réalisé} other{{count} l'ont réalisé}}",
   "@mapCompleted": {"placeholders": {"count": {"type": "int"}}},
-  "adminIconLabel": "Icône sur la carte"
+  "adminIconLabel": "Icône sur la carte",
+  "adminTranslationsTitle": "Traductions",
+  "adminTranslationOriginal": "Original (français)",
+  "adminTranslationAuto": "Automatique",
+  "adminTranslationManual": "Corrigée à la main",
+  "adminTranslationMissing": "Pas traduit : le français est affiché",
+  "adminTranslationHint": "Les traductions sont faites par DeepL. Une traduction que tu corriges n'est jamais écrasée, même si le texte français change.",
+  "adminTranslationResetAuto": "Revenir à l'auto",
+  "adminTranslationSaved": "Traduction enregistrée",
+  "adminTranslationResetDone": "Traduction automatique rétablie"
 }

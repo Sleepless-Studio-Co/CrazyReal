@@ -13,6 +13,7 @@ import {
   formatPostWithUpvotes,
   postIncludeWithUpvotes,
 } from '../posts/post.utils';
+import type { DeviceTokenDto } from './dto/device-token.dto';
 
 const USER_SELECT = {
   id: true,
@@ -21,6 +22,10 @@ const USER_SELECT = {
   avatarUrl: true,
   avatarKey: true,
   isPrivate: true,
+  notifyGroupMessages: true,
+  notifyChallengeReminders: true,
+  notifyFriendRequests: true,
+  notifyNewChallenges: true,
   isBanned: true,
   banReason: true,
   bannedAt: true,
@@ -33,6 +38,23 @@ export class UsersService {
     private readonly prisma: PrismaService,
     private readonly streakService: StreakService,
   ) {}
+
+  async registerDeviceToken(userId: number, deviceToken: DeviceTokenDto) {
+    return this.prisma.deviceToken.upsert({
+      where: { token: deviceToken.token },
+      update: { userId, platform: deviceToken.platform },
+      create: {
+        userId,
+        token: deviceToken.token,
+        platform: deviceToken.platform,
+      },
+    });
+  }
+
+  async removeDeviceToken(userId: number, token: string) {
+    await this.prisma.deviceToken.deleteMany({ where: { userId, token } });
+    return { success: true };
+  }
 
   private handlePrismaError(error: unknown): never {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
@@ -98,8 +120,136 @@ export class UsersService {
 
   async findByEmail(email: string) {
     try {
+      // Emails are case-insensitive, so a Google account can be linked to an
+      // existing password account even when the stored casing differs.
+      return await this.prisma.user.findFirst({
+        where: {
+          email: { equals: email.trim(), mode: 'insensitive' },
+        },
+        select: {
+          id: true,
+          email: true,
+          username: true,
+          avatarUrl: true,
+          avatarKey: true,
+          isPrivate: true,
+          emailVerified: true,
+          createdAt: true,
+        },
+      });
+    } catch (error) {
+      this.handlePrismaError(error);
+    }
+  }
+
+  async findByGoogleId(googleId: string) {
+    try {
       return await this.prisma.user.findUnique({
-        where: { email },
+        where: { googleId },
+        select: {
+          id: true,
+          email: true,
+          username: true,
+          avatarUrl: true,
+          avatarKey: true,
+          isPrivate: true,
+          emailVerified: true,
+          createdAt: true,
+        },
+      });
+    } catch (error) {
+      this.handlePrismaError(error);
+    }
+  }
+
+  async findByUsername(username: string) {
+    try {
+      return await this.prisma.user.findUnique({
+        where: { username },
+        select: { id: true },
+      });
+    } catch (error) {
+      this.handlePrismaError(error);
+    }
+  }
+
+  /** Builds a unique username close to [base] by appending a numeric suffix. */
+  async generateUniqueUsername(base: string): Promise<string> {
+    const sanitized =
+      base
+        .toLowerCase()
+        .replace(/[^a-z0-9_.]/g, '')
+        .slice(0, 20) || 'user';
+
+    let candidate = sanitized;
+    let suffix = 1;
+    while (await this.findByUsername(candidate)) {
+      suffix += 1;
+      const suffixText = String(suffix);
+      candidate = `${sanitized.slice(0, 24 - suffixText.length)}${suffixText}`;
+    }
+    return candidate;
+  }
+
+  /**
+   * Creates a password-less account for a user signing in with Google.
+   * Google has already verified the email address, so it is marked verified.
+   */
+  async createGoogleUser(params: {
+    email: string;
+    username: string;
+    googleId: string;
+    avatarUrl?: string | null;
+  }) {
+    try {
+      const username = await this.generateUniqueUsername(params.username);
+      return await this.prisma.user.create({
+        data: {
+          email: params.email,
+          username,
+          googleId: params.googleId,
+          avatarUrl: params.avatarUrl ?? null,
+          emailVerified: true,
+          emailVerifiedAt: new Date(),
+        },
+        select: {
+          id: true,
+          email: true,
+          username: true,
+          avatarUrl: true,
+          avatarKey: true,
+          isPrivate: true,
+          emailVerified: true,
+          createdAt: true,
+        },
+      });
+    } catch (error) {
+      this.handlePrismaError(error);
+    }
+  }
+
+  /** Links an existing password account to a Google account. */
+  async linkGoogleAccount(
+    userId: number,
+    updates: { googleId: string; avatarUrl?: string | null },
+  ) {
+    try {
+      const existing = await this.findById(userId);
+
+      const data: Prisma.UserUpdateInput = {
+        googleId: updates.googleId,
+        emailVerified: true,
+        emailVerifiedAt: new Date(),
+      };
+
+      // Only adopt the Google picture when the user has no avatar yet.
+      if (!existing?.avatarUrl && updates.avatarUrl) {
+        data.avatarUrl = updates.avatarUrl;
+      }
+
+      return await this.prisma.user.update({
+        where: { id: userId },
+        data,
         select: {
           id: true,
           email: true,
@@ -154,6 +304,10 @@ export class UsersService {
           avatarUrl: true,
           avatarKey: true,
           isPrivate: true,
+          notifyGroupMessages: true,
+          notifyChallengeReminders: true,
+          notifyFriendRequests: true,
+          notifyNewChallenges: true,
           isBanned: true,
           banReason: true,
           bannedAt: true,
@@ -188,7 +342,7 @@ export class UsersService {
 
   async searchByUsername(query: string, requesterId: number) {
     try {
-      return this.prisma.user.findMany({
+      const users = await this.prisma.user.findMany({
         where: {
           username: { contains: query, mode: 'insensitive' },
           NOT: { id: requesterId },
@@ -203,6 +357,22 @@ export class UsersService {
         orderBy: { username: 'asc' },
         take: 20,
       });
+
+      const visibleUsers: typeof users = [];
+      for (const user of users) {
+        const blockedCount = await this.prisma.friendship.count({
+          where: {
+            status: 'BLOCKED',
+            OR: [
+              { userId: requesterId, friendId: user.id },
+              { userId: user.id, friendId: requesterId },
+            ],
+          },
+        });
+        if (blockedCount === 0) visibleUsers.push(user);
+      }
+
+      return visibleUsers;
     } catch (error) {
       this.handlePrismaError(error);
     }
@@ -282,6 +452,22 @@ export class UsersService {
     }
   }
 
+  async updateNotifications(
+    userId: number,
+    updates: {
+      notifyGroupMessages: boolean;
+      notifyChallengeReminders: boolean;
+      notifyFriendRequests: boolean;
+      notifyNewChallenges: boolean;
+    },
+  ) {
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: updates,
+      select: USER_SELECT,
+    });
+  }
+
   async deleteAccount(userId: number) {
     try {
       // Dependent rows (posts, messages, participants, friendships, upvotes,
@@ -311,17 +497,45 @@ export class UsersService {
       }
 
       const isSelf = target.id === requesterId;
-      const isFriend =
-        isSelf ||
+      const relation = isSelf
+        ? null
+        : await this.prisma.friendship.findFirst({
+            where: {
+              OR: [
+                { userId: requesterId, friendId: targetId },
+                { userId: targetId, friendId: requesterId },
+              ],
+            },
+            select: { status: true },
+          });
+      const friendshipStatus = relation?.status ?? null;
+      const isFriend = isSelf || friendshipStatus === 'ACCEPTED';
+
+      const isBlocked =
+        !isFriend &&
         (await this.prisma.friendship.count({
           where: {
-            status: 'ACCEPTED',
+            status: 'BLOCKED',
             OR: [
               { userId: requesterId, friendId: targetId },
               { userId: targetId, friendId: requesterId },
             ],
           },
         })) > 0;
+
+      if (isBlocked) {
+        return {
+          id: target.id,
+          username: target.username,
+          avatarUrl: target.avatarUrl,
+          avatarKey: target.avatarKey,
+          isPrivate: true,
+          isFriend: false,
+          isSelf: false,
+          friendCount: 0,
+          posts: [],
+        };
+      }
       // ponytail: "abonnés" = amis acceptés, the app has no follow model.
       const friendCount = await this.prisma.friendship.count({
         where: {
@@ -339,6 +553,7 @@ export class UsersService {
           isPrivate: true,
           isFriend: false,
           isSelf: false,
+          friendshipStatus,
           friendCount,
           posts: [],
         };
@@ -360,6 +575,7 @@ export class UsersService {
         ...target,
         isFriend,
         isSelf,
+        friendshipStatus,
         friendCount,
         streak,
         posts: posts.map(formatPostWithUpvotes),

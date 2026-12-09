@@ -533,6 +533,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get blockedUsers => 'Blocked users';
 
   @override
+  String get blockUser => 'Block user';
+
+  @override
+  String get unblock => 'Unblock';
+
+  @override
+  String get noBlockedUsers => 'You have not blocked anyone.';
+
+  @override
+  String get userUnblocked => 'User unblocked.';
+
+  @override
   String get permissions => 'Permissions';
 
   @override
@@ -541,6 +553,25 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get accessibility => 'Accessibility';
+
+  @override
+  String get notifications => 'Notifications';
+
+  @override
+  String get notificationGroupMessages => 'Messages in groups';
+
+  @override
+  String get notificationChallengeReminders => 'Challenge reminders';
+
+  @override
+  String get notificationChallengeRemindersDesc =>
+      'Reminders at 24 hours and 1 hour';
+
+  @override
+  String get notificationFriendRequests => 'Friend requests';
+
+  @override
+  String get notificationNewChallenges => 'New challenges';
 
   @override
   String get theme => 'Appearance';
@@ -590,6 +621,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get deleteAccountConfirmHint => 'Confirmation word';
+
+  @override
   String get newGroup => 'New group';
 
   @override
@@ -597,9 +631,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get messages => 'Messages';
-
-  @override
-  String get deleteAccountConfirmHint => 'Confirmation word';
 
   @override
   String get administration => 'Administration';
@@ -762,6 +793,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adminLoadError => 'Could not load challenges';
 
   @override
+  String get signInWithGoogle => 'Sign in with Google';
+
+  @override
+  String get orDivider => 'or';
+
+  @override
   String viewProfile(String username) {
     return 'View $username\'s profile';
   }
@@ -798,6 +835,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get profilePrivateMessage => 'Become friends to see their challenges.';
+
+  @override
+  String get profileFollow => 'Follow';
+
+  @override
+  String get profileFollowing => 'Following';
+
+  @override
+  String get profileRequestFriend => 'Add friend';
+
+  @override
+  String get profileRequestPending => 'Request sent';
 
   @override
   String get profileLoadError => 'Couldn\'t load the profile';
@@ -962,4 +1011,32 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get adminIconLabel => 'Map icon';
+
+  @override
+  String get adminTranslationsTitle => 'Translations';
+
+  @override
+  String get adminTranslationOriginal => 'Original (French)';
+
+  @override
+  String get adminTranslationAuto => 'Automatic';
+
+  @override
+  String get adminTranslationManual => 'Edited by hand';
+
+  @override
+  String get adminTranslationMissing => 'Not translated: French is shown';
+
+  @override
+  String get adminTranslationHint =>
+      'Translations are made by DeepL. A translation you edit is never overwritten, even if the French text changes.';
+
+  @override
+  String get adminTranslationResetAuto => 'Back to automatic';
+
+  @override
+  String get adminTranslationSaved => 'Translation saved';
+
+  @override
+  String get adminTranslationResetDone => 'Automatic translation restored';
 }

@@ -17,11 +17,13 @@ describe('UsersService', () => {
       create: jest.Mock;
       findUnique: jest.Mock;
       findMany: jest.Mock;
+      findFirst: jest.Mock;
       update: jest.Mock;
       delete: jest.Mock;
     };
     friendship: {
       count: jest.Mock;
+      findFirst: jest.Mock;
     };
     post: {
       findMany: jest.Mock;
@@ -51,21 +53,24 @@ describe('UsersService', () => {
     participatedEditions: 7,
   };
 
-  /// Le service appelle `friendship.count` deux fois : lien d'amitié
-  /// viewer↔cible (sauf pour soi-même), puis nombre d'amis de la cible.
+  /// `friendship.findFirst` = lien viewer↔cible, `friendship.count` = amis de la cible.
   function mockFriendship({
     isFriend,
     friendCount,
+    status,
   }: {
     isFriend: boolean;
     friendCount: number;
+    status?: string;
   }) {
+    const relStatus = status ?? (isFriend ? 'ACCEPTED' : null);
+    prismaService.friendship.findFirst.mockResolvedValue(
+      relStatus ? { status: relStatus } : null,
+    );
     prismaService.friendship.count.mockImplementation(({ where }) =>
       Promise.resolve(
-        where.OR.length === 2 &&
-          'friendId' in where.OR[0] &&
-          'userId' in where.OR[0]
-          ? Number(isFriend)
+        where.status === 'BLOCKED'
+          ? Number(relStatus === 'BLOCKED')
           : friendCount,
       ),
     );
@@ -77,11 +82,13 @@ describe('UsersService', () => {
         create: jest.fn(),
         findUnique: jest.fn(),
         findMany: jest.fn(),
+        findFirst: jest.fn(),
         update: jest.fn(),
         delete: jest.fn(),
       },
       friendship: {
         count: jest.fn().mockResolvedValue(0),
+        findFirst: jest.fn().mockResolvedValue(null),
       },
       post: {
         findMany: jest.fn().mockResolvedValue([rawPost]),
@@ -128,15 +135,6 @@ describe('UsersService', () => {
   });
 
   describe('findByEmail / findById / findAll', () => {
-    it('delegates findByEmail to prisma with the right select', async () => {
-      prismaService.user.findUnique.mockResolvedValue({ id: 1 });
-      await service.findByEmail('a@b.com');
-      expect(prismaService.user.findUnique).toHaveBeenCalledWith({
-        where: { email: 'a@b.com' },
-        select: expect.objectContaining({ id: true }),
-      });
-    });
-
     it('delegates findById and includes the role', async () => {
       prismaService.user.findUnique.mockResolvedValue({ id: 1, role: 'USER' });
       await service.findById(1);
@@ -236,6 +234,32 @@ describe('UsersService', () => {
     });
   });
 
+  describe('findByEmail', () => {
+    it('matches emails case-insensitively so Google accounts can be linked', async () => {
+      const user = {
+        id: 1,
+        email: 'User@Example.com',
+        username: 'user',
+        avatarUrl: null,
+        avatarKey: null,
+        isPrivate: false,
+        emailVerified: true,
+        createdAt: new Date('2026-01-01'),
+      };
+      prismaService.user.findFirst.mockResolvedValue(user);
+
+      await expect(service.findByEmail('user@example.com')).resolves.toBe(user);
+
+      expect(prismaService.user.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            email: { equals: 'user@example.com', mode: 'insensitive' },
+          },
+        }),
+      );
+    });
+  });
+
   describe('findPublicProfile', () => {
     it('throws NotFoundException (not a 500) for an unknown user', async () => {
       prismaService.user.findUnique.mockResolvedValue(null);
@@ -280,6 +304,7 @@ describe('UsersService', () => {
         isPrivate: true,
         isFriend: false,
         isSelf: false,
+        friendshipStatus: null,
         friendCount: 4,
         posts: [],
       });
@@ -339,14 +364,30 @@ describe('UsersService', () => {
       expect(prismaService.friendship.count).toHaveBeenCalledWith({
         where: { status: 'ACCEPTED', OR: [{ userId: 2 }, { friendId: 2 }] },
       });
-      expect(prismaService.friendship.count).toHaveBeenCalledWith({
+      expect(prismaService.friendship.findFirst).toHaveBeenCalledWith({
+        select: { status: true },
         where: {
-          status: 'ACCEPTED',
           OR: [
             { userId: 1, friendId: 2 },
             { userId: 2, friendId: 1 },
           ],
         },
+      });
+    });
+
+    it('keeps a private profile locked while a request is pending', async () => {
+      prismaService.user.findUnique.mockResolvedValue({
+        ...bob,
+        isPrivate: true,
+      });
+      mockFriendship({ isFriend: false, friendCount: 0, status: 'PENDING' });
+
+      const profile = await service.findPublicProfile(2, 1);
+
+      expect(profile).toMatchObject({
+        isFriend: false,
+        friendshipStatus: 'PENDING',
+        posts: [],
       });
     });
 
@@ -430,9 +471,7 @@ describe('UsersService', () => {
     });
 
     it('maps a P2025 to NotFoundException', async () => {
-      prismaService.user.update.mockRejectedValue(
-        knownRequestError('P2025'),
-      );
+      prismaService.user.update.mockRejectedValue(knownRequestError('P2025'));
       await expect(service.updateProfile(1, {})).rejects.toThrow(
         'user not found',
       );

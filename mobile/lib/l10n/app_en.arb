@@ -740,6 +740,18 @@
   "blockedUsers": "Blocked users",
   "@blockedUsers": { "description": "Blocked users setting tile" },
 
+  "blockUser": "Block user",
+  "@blockUser": { "description": "Profile action to block a user" },
+
+  "unblock": "Unblock",
+  "@unblock": { "description": "Button to unblock a user" },
+
+  "noBlockedUsers": "You have not blocked anyone.",
+  "@noBlockedUsers": { "description": "Empty blocked users list" },
+
+  "userUnblocked": "User unblocked.",
+  "@userUnblocked": { "description": "Confirmation after unblocking a user" },
+
   "permissions": "Permissions",
   "@permissions": { "description": "Permissions settings section header" },
 
@@ -748,6 +760,24 @@
 
   "accessibility": "Accessibility",
   "@accessibility": { "description": "Accessibility settings section header" },
+
+  "notifications": "Notifications",
+  "@notifications": { "description": "Notifications settings section header" },
+
+  "notificationGroupMessages": "Messages in groups",
+  "@notificationGroupMessages": { "description": "Group message notification toggle" },
+
+  "notificationChallengeReminders": "Challenge reminders",
+  "@notificationChallengeReminders": { "description": "Challenge reminder notification toggle" },
+
+  "notificationChallengeRemindersDesc": "Reminders at 24 hours and 1 hour",
+  "@notificationChallengeRemindersDesc": { "description": "Challenge reminder timing" },
+
+  "notificationFriendRequests": "Friend requests",
+  "@notificationFriendRequests": { "description": "Friend request notification toggle" },
+
+  "notificationNewChallenges": "New challenges",
+  "@notificationNewChallenges": { "description": "New challenge notification toggle" },
 
   "theme": "Appearance",
   "@theme": { "description": "Theme selection tile" },
@@ -794,6 +824,9 @@
     "placeholders": { "word": { "type": "String" } }
   },
 
+  "deleteAccountConfirmHint": "Confirmation word",
+  "@deleteAccountConfirmHint": { "description": "Label for the account deletion confirmation field" },
+
   "newGroup": "New group",
   "@newGroup": { "description": "Create a new group chat button" },
 
@@ -802,9 +835,6 @@
 
   "messages": "Messages",
   "@messages": { "description": "Messages / conversations screen title" },
-
-  "deleteAccountConfirmHint": "Confirmation word",
-  "@deleteAccountConfirmHint": { "description": "Label of the deletion confirmation text field" },
 
   "administration": "Administration",
   "@administration": { "description": "Admin section header and tile in settings" },
@@ -931,6 +961,12 @@
   "adminLoadError": "Could not load challenges",
   "@adminLoadError": { "description": "Error shown when the challenge list fails to load" },
 
+  "signInWithGoogle": "Sign in with Google",
+  "@signInWithGoogle": { "description": "Button that starts the Google sign-in flow" },
+
+  "orDivider": "or",
+  "@orDivider": { "description": "Separator label between login methods" },
+
   "viewProfile": "View {username}'s profile",
   "@viewProfile": {"description": "Screen reader label for the tappable avatar", "placeholders": {"username": {"type": "String"}}},
 
@@ -948,6 +984,11 @@
 
   "profilePrivateMessage": "Become friends to see their challenges.",
   "@profilePrivateMessage": {"description": "Private profile explanation"},
+
+  "profileFollow": "Follow",
+  "profileFollowing": "Following",
+  "profileRequestFriend": "Add friend",
+  "profileRequestPending": "Request sent",
 
   "profileLoadError": "Couldn't load the profile",
   "@profileLoadError": {"description": "Profile load error"},
@@ -1046,5 +1087,32 @@
   "@mapParticipants": {"placeholders": {"count": {"type": "int"}}},
   "mapCompleted": "{count, plural, =0{Not completed yet} =1{1 completed it} other{{count} completed it}}",
   "@mapCompleted": {"placeholders": {"count": {"type": "int"}}},
-  "adminIconLabel": "Map icon"
+  "adminIconLabel": "Map icon",
+
+  "adminTranslationsTitle": "Translations",
+  "@adminTranslationsTitle": { "description": "Title of the challenge translations screen and button tooltip" },
+
+  "adminTranslationOriginal": "Original (French)",
+  "@adminTranslationOriginal": { "description": "Header of the original French text on the translations screen" },
+
+  "adminTranslationAuto": "Automatic",
+  "@adminTranslationAuto": { "description": "Status of a DeepL translation" },
+
+  "adminTranslationManual": "Edited by hand",
+  "@adminTranslationManual": { "description": "Status of a translation corrected by an admin" },
+
+  "adminTranslationMissing": "Not translated: French is shown",
+  "@adminTranslationMissing": { "description": "Status when a language has no translation" },
+
+  "adminTranslationHint": "Translations are made by DeepL. A translation you edit is never overwritten, even if the French text changes.",
+  "@adminTranslationHint": { "description": "Explanation at the top of the translations screen" },
+
+  "adminTranslationResetAuto": "Back to automatic",
+  "@adminTranslationResetAuto": { "description": "Button that drops a manual translation and asks DeepL again" },
+
+  "adminTranslationSaved": "Translation saved",
+  "@adminTranslationSaved": { "description": "Snackbar after saving a manual translation" },
+
+  "adminTranslationResetDone": "Automatic translation restored",
+  "@adminTranslationResetDone": { "description": "Snackbar after resetting a translation" }
 }

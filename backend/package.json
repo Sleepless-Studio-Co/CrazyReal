@@ -19,7 +19,8 @@
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "db:seed": "node prisma/seed.js",
-    "db:seed-map": "node prisma/seed-map.js"
+    "db:seed-map": "node prisma/seed-map.js",
+    "translate:challenges": "ts-node src/scripts/translate-challenges.ts"
   },
   "prisma": {
     "seed": "node prisma/seed.js"
@@ -36,11 +37,13 @@
     "@nestjs/throttler": "^6.5.0",
     "@nestjs/websockets": "^11.1.17",
     "@prisma/client": "^6.19.2",
+    "firebase-admin": "^13.6.0",
     "@types/bcrypt": "^6.0.0",
     "bcrypt": "^6.0.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "dotenv": "^17.3.1",
+    "google-auth-library": "^9.15.1",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "prisma": "^6.19.2",
