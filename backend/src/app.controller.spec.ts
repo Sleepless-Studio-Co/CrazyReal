@@ -6,8 +6,14 @@ import {
   BadRequestException,
   ConflictException,
   NotFoundException,
+  UnsupportedMediaTypeException,
 } from '@nestjs/common';
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { detectMediaFile } from './media/file-signature';
+
+// Les fichiers des tests n'existent pas sur le disque.
+jest.mock('./media/file-signature', () => ({
+  detectMediaFile: jest.fn(async () => 'image'),
+}));
 
 describe('AppController', () => {
   let appController: AppController;
@@ -177,6 +183,17 @@ describe('AppController', () => {
           }),
         }),
       );
+    });
+
+    it('rejects a file whose content is not an image, whatever its name (S9)', async () => {
+      (detectMediaFile as jest.Mock<any>).mockResolvedValueOnce(null);
+      const file = { filename: 'x.jpg', originalname: 'x.jpg', mimetype: 'image/jpeg' } as Express.Multer.File;
+      const user = { userId: 123, email: 'user@example.com', username: 'test-user' };
+
+      await expect(appController.uploadPhoto(file, user)).rejects.toBeInstanceOf(
+        UnsupportedMediaTypeException,
+      );
+      expect(prismaService.post.create).not.toHaveBeenCalled();
     });
 
     it('should reject a second post for the same challenge and user', async () => {

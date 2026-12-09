@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { deleteUploads } from '../media/delete-uploads';
 import { PrismaService } from '../prisma/prisma.service';
 import * as bcrypt from 'bcrypt';
 import {
@@ -495,9 +496,18 @@ export class UsersService {
 
   async deleteAccount(userId: number) {
     try {
+      // Les fichiers ne suivent pas le CASCADE : on note leurs URLs avant (S2).
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { avatarUrl: true, posts: { select: { photoUrl: true } } },
+      });
       // Dependent rows (posts, messages, participants, friendships, upvotes,
       // refresh tokens) are removed by ON DELETE CASCADE at the DB level.
       await this.prisma.user.delete({ where: { id: userId } });
+      await deleteUploads([
+        user?.avatarUrl,
+        ...(user?.posts ?? []).map((post) => post.photoUrl),
+      ]);
     } catch (error) {
       this.handlePrismaError(error);
     }

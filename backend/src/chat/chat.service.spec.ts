@@ -75,7 +75,7 @@ describe('ChatService', () => {
       },
       post: {
         deleteMany: jest.fn(),
-        findMany: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
       },
       $executeRaw: jest.fn(),
       // Le callback reçoit le mock lui-même comme client de transaction.

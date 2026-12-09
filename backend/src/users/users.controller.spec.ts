@@ -3,6 +3,11 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 
+// Les fichiers des tests n'existent pas sur le disque.
+jest.mock('../media/file-signature', () => ({
+  detectMediaFile: jest.fn().mockResolvedValue('image'),
+}));
+
 describe('UsersController', () => {
   let controller: UsersController;
   let usersService: {
