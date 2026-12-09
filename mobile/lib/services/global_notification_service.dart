@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import '../auth/auth_service.dart';
-import 'notification_service.dart';
+import '../l10n/app_localizations.dart';
+import '../main.dart';
+import '../utils/challenge_locale.dart';
 import '../utils/media_url.dart';
+import 'notification_service.dart';
 
 class GlobalNotificationService {
   GlobalNotificationService._internal();
@@ -65,11 +68,21 @@ class GlobalNotificationService {
     _socket!.on('challengeCreated', (data) {
       try {
         final map = Map<String, dynamic>.from(data as Map);
-        final title = map['challengeTitle']?.toString() ?? '';
+        final title = localizedNotificationTitle(map);
+        final context = navigatorKey.currentContext;
+        var notificationTitle = 'Nouveau défi';
+        var body = title;
+        if (context != null) {
+          final l10n = AppLocalizations.of(context);
+          if (l10n != null) {
+            notificationTitle = l10n.notificationChallengeCreatedTitle;
+            body = l10n.notificationChallengeCreatedBody(title);
+          }
+        }
         unawaited(NotificationService().showNotification(
-          id: map['challengeId']?.hashCode,
-          title: 'Nouveau défi',
-          body: title,
+          id: _notificationId(map['challengeId'], 100000),
+          title: notificationTitle,
+          body: body,
           channelId: 'challenges',
         ));
       } catch (e) {
@@ -80,13 +93,24 @@ class GlobalNotificationService {
     _socket!.on('challengeReminder', (data) {
       try {
         final map = Map<String, dynamic>.from(data as Map);
-        final title = map['challengeTitle']?.toString() ?? '';
-        final hours = int.tryParse(map['hoursRemaining']?.toString() ?? '') ?? 0;
-        debugPrint('[notif-socket] challenge reminder: $title ($hours h)');
+        final title = localizedNotificationTitle(map);
+        final hours =
+            int.tryParse(map['hoursRemaining']?.toString() ?? '') ?? 0;
+        final context = navigatorKey.currentContext;
+        var notificationTitle = 'Défi bientôt terminé';
+        var body = '$title : plus que $hours h restantes';
+        if (context != null) {
+          final l10n = AppLocalizations.of(context);
+          if (l10n != null) {
+            notificationTitle = l10n.notificationChallengeReminderTitle;
+            body = l10n.notificationChallengeReminderBody(hours, title);
+          }
+        }
         unawaited(NotificationService().showNotification(
-          id: '${map['challengeId']}-$hours'.hashCode,
-          title: 'Défi bientôt terminé',
-          body: 'Il reste $hours h pour le défi « $title ».',
+          id: _notificationId(
+              map['challengeId'], hours == 24 ? 200000 : 300000),
+          title: notificationTitle,
+          body: body,
           channelId: 'challenges',
         ));
       } catch (e) {
@@ -95,6 +119,13 @@ class GlobalNotificationService {
     });
 
     _socket!.connect();
+  }
+
+  int _notificationId(dynamic challengeId, int offset) {
+    return offset +
+        (challengeId is int
+            ? challengeId
+            : challengeId.hashCode.abs() % 100000);
   }
 
   void disconnect() {
