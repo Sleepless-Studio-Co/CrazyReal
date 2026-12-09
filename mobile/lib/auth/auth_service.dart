@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/api_exception.dart';
+import '../locale_notifier.dart';
 
 class AuthService {
   static const String _accessTokenKey = 'access_token';
@@ -153,6 +154,22 @@ class AuthService {
     }
     await _clearTokens();
     await _signOutGoogleIfNeeded();
+  }
+
+  Future<void> registerDeviceToken(String token, String platform) async {
+    await _authedJson('POST', '/users/device-token', body: {
+      'token': token,
+      'platform': platform,
+    });
+  }
+
+  Future<void> deleteDeviceToken(String token) async {
+    try {
+      await _authedJson('DELETE', '/users/device-token',
+          body: {'token': token});
+    } catch (_) {
+      // The access token may already be expired during logout.
+    }
   }
 
   Future<String?> getAccessToken({bool refreshIfNeeded = false}) async {
@@ -351,6 +368,26 @@ class AuthService {
     return data;
   }
 
+  Future<Map<String, dynamic>> updateNotificationPreferences({
+    required bool notifyGroupMessages,
+    required bool notifyChallengeReminders,
+    required bool notifyFriendRequests,
+    required bool notifyNewChallenges,
+  }) async {
+    final data = await _authedJson(
+      'PATCH',
+      '/users/me/notifications',
+      body: {
+        'notifyGroupMessages': notifyGroupMessages,
+        'notifyChallengeReminders': notifyChallengeReminders,
+        'notifyFriendRequests': notifyFriendRequests,
+        'notifyNewChallenges': notifyNewChallenges,
+      },
+    );
+    await _saveUserIfPresent(data['user']);
+    return data;
+  }
+
   Future<Map<String, dynamic>> uploadAvatarImage({
     required Uint8List bytes,
     required String filename,
@@ -411,6 +448,7 @@ class AuthService {
     final headers = {
       'Authorization': 'Bearer $token',
       'Content-Type': 'application/json',
+      ...localeHeaders(),
     };
     final encodedBody = body == null ? null : jsonEncode(body);
 

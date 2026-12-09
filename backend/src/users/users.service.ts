@@ -12,6 +12,7 @@ import {
   formatPostWithUpvotes,
   postIncludeWithUpvotes,
 } from '../posts/post.utils';
+import type { DeviceTokenDto } from './dto/device-token.dto';
 
 const USER_SELECT = {
   id: true,
@@ -20,6 +21,10 @@ const USER_SELECT = {
   avatarUrl: true,
   avatarKey: true,
   isPrivate: true,
+  notifyGroupMessages: true,
+  notifyChallengeReminders: true,
+  notifyFriendRequests: true,
+  notifyNewChallenges: true,
   isBanned: true,
   banReason: true,
   bannedAt: true,
@@ -29,6 +34,23 @@ const USER_SELECT = {
 @Injectable()
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async registerDeviceToken(userId: number, deviceToken: DeviceTokenDto) {
+    return this.prisma.deviceToken.upsert({
+      where: { token: deviceToken.token },
+      update: { userId, platform: deviceToken.platform },
+      create: {
+        userId,
+        token: deviceToken.token,
+        platform: deviceToken.platform,
+      },
+    });
+  }
+
+  async removeDeviceToken(userId: number, token: string) {
+    await this.prisma.deviceToken.deleteMany({ where: { userId, token } });
+    return { success: true };
+  }
 
   private handlePrismaError(error: unknown): never {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
@@ -278,6 +300,10 @@ export class UsersService {
           avatarUrl: true,
           avatarKey: true,
           isPrivate: true,
+          notifyGroupMessages: true,
+          notifyChallengeReminders: true,
+          notifyFriendRequests: true,
+          notifyNewChallenges: true,
           isBanned: true,
           banReason: true,
           bannedAt: true,
@@ -420,6 +446,22 @@ export class UsersService {
     } catch (error) {
       this.handlePrismaError(error);
     }
+  }
+
+  async updateNotifications(
+    userId: number,
+    updates: {
+      notifyGroupMessages: boolean;
+      notifyChallengeReminders: boolean;
+      notifyFriendRequests: boolean;
+      notifyNewChallenges: boolean;
+    },
+  ) {
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: updates,
+      select: USER_SELECT,
+    });
   }
 
   async deleteAccount(userId: number) {
