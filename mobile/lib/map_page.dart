@@ -244,7 +244,7 @@ class _MapPageState extends State<MapPage> {
               TileLayer(
                 urlTemplate: _tileUrl,
                 maxNativeZoom: 16,
-                userAgentPackageName: 'com.example.mobile',
+                userAgentPackageName: 'com.sleeplessstudio.crazyreal',
                 panBuffer: 0,
                 tileDisplay: const TileDisplay.instantaneous(),
               ),

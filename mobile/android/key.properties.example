@@ -1,0 +1,6 @@
+# Copy this file to key.properties and replace every placeholder.
+# Keep key.properties and the upload keystore out of version control.
+storePassword=REPLACE_WITH_KEYSTORE_PASSWORD
+keyPassword=REPLACE_WITH_KEY_PASSWORD
+keyAlias=upload
+storeFile=app/upload-keystore.jks
