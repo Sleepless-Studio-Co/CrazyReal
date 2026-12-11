@@ -181,6 +181,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get baseAvatars => 'Avatars de base';
 
   @override
+  String get useLetterAvatar => 'Utiliser ma lettre';
+
+  @override
   String get chooseFromGallery => 'Choisir depuis la galerie';
 
   @override
@@ -860,6 +863,55 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get profilePosts => 'Défis';
+
+  @override
+  String get streakCurrent => 'Série en cours';
+
+  @override
+  String streakInARow(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'défis d\'affilée',
+      one: 'défi d\'affilée',
+      zero: 'défis d\'affilée',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get streakBest => 'Record';
+
+  @override
+  String get streakAtRisk => 'Série en jeu — poste avant la fin du défi !';
+
+  @override
+  String streakTimeLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count heures restantes',
+      one: '1 heure restante',
+      zero: 'moins d\'une heure restante',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get streakKeepGoing =>
+      'Continue sur le défi en cours pour faire grandir ta série.';
+
+  @override
+  String get streakNoChallenge =>
+      'Aucun défi en cours — ta série est en sécurité jusqu\'au prochain.';
+
+  @override
+  String get streakStartHint =>
+      'Poste sur un défi global pour lancer ta série.';
+
+  @override
+  String get streakRestartHint =>
+      'Ta série est terminée — poste sur le prochain défi pour repartir.';
 
   @override
   String get topPostsTitle => 'Meilleurs défis';

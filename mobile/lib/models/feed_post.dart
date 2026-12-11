@@ -1,3 +1,5 @@
+import 'user_streak.dart';
+
 class FeedUser {
   const FeedUser({
     required this.id,
@@ -238,6 +240,7 @@ class UserProfile {
     this.friendshipStatus,
     required this.friendCount,
     required this.posts,
+    this.streak,
   });
 
   final FeedUser user;
@@ -249,10 +252,13 @@ class UserProfile {
   final String? friendshipStatus;
   final int friendCount;
   final List<FeedPost> posts;
+  final UserStreak? streak;
 
   bool get isLocked => isPrivate && !isFriend && !isSelf;
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
+    final streakJson = json['streak'];
+
     return UserProfile(
       user: FeedUser.fromJson(json),
       isPrivate: json['isPrivate'] == true,
@@ -261,6 +267,9 @@ class UserProfile {
       friendshipStatus: json['friendshipStatus'] as String?,
       friendCount: json['friendCount'] is int ? json['friendCount'] as int : 0,
       posts: FeedPost.listFromJson(json['posts']),
+      streak: streakJson is Map
+          ? UserStreak.fromJson(Map<String, dynamic>.from(streakJson))
+          : null,
     );
   }
 }
