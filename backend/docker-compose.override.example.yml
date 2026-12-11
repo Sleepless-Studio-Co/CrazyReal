@@ -1,0 +1,19 @@
+# Optional local overrides. Copy this file to `docker-compose.override.yml`
+# (git-ignored) if you need direct access to PostgreSQL or pgAdmin from your
+# machine. Binding to 127.0.0.1 keeps them unreachable from the network.
+#
+#   cp docker-compose.override.example.yml docker-compose.override.yml
+#
+# If the API container needs a specific DNS resolver (VPN), add it under
+# `services.api.dns`, for example:
+#
+#   api:
+#     dns:
+#       - 1.1.1.1
+services:
+  db:
+    ports:
+      - "127.0.0.1:5432:5432"
+  pgadmin:
+    ports:
+      - "127.0.0.1:5050:80"

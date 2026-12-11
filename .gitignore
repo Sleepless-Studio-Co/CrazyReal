@@ -1,5 +1,7 @@
 */.env
 .env
+.env.production
+backend/docker-compose.override.yml
 .claude
 /.vscode
 backend/uploads/

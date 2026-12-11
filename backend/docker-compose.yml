@@ -1,48 +1,58 @@
 services:
-  # Ton backend (NOUVEAU)
+  # Development API: hot reload via the bind mount below.
   api:
-    build: .
-    command: sh -c "npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261102120000_prevent_duplicate_challenge_posts/migration.sql && npx prisma db push --accept-data-loss && npm run start:dev"
+    build:
+      context: .
+      target: development
+    # Versioned migrations only: `migrate deploy` (no destructive schema push).
+    command: sh -c "npx prisma migrate deploy && npm run start:dev"
     env_file:
       - .env
     ports:
-      - "3000:3000" # Ajuste si ton backend utilise un autre port
+      - "3000:3000"
     volumes:
-      # Synchronise ton dossier local avec le conteneur pour le Hot Reload
+      # Synchronise le code local avec le conteneur (hot reload).
       - .:/app:z
-      # Empêche d'écraser le dossier node_modules du conteneur avec celui de ta machine
+      # Empêche d'écraser le node_modules du conteneur avec celui de la machine.
       - /app/node_modules
     environment:
       # Firebase Admin can resolve IPv6 first, which is unreachable in some Docker hosts.
       - NODE_OPTIONS=--dns-result-order=ipv4first
-      # L'URL de connexion à la base de données (utilise le nom du service "db" comme hôte)
-      - DATABASE_URL=postgresql://crazyuser:crazypassword@db:5432/crazydb?schema=public
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-crazyuser}:${POSTGRES_PASSWORD:-crazypassword}@db:5432/${POSTGRES_DB:-crazydb}?schema=public
     depends_on:
-      - db
+      db:
+        condition: service_healthy
 
-  # Ta base de données actuelle
   db:
     image: postgres:15-alpine
     restart: always
     environment:
-      POSTGRES_USER: crazyuser
-      POSTGRES_PASSWORD: crazypassword
-      POSTGRES_DB: crazydb
-    ports:
-      - "5432:5432"
+      POSTGRES_USER: ${POSTGRES_USER:-crazyuser}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-crazypassword}
+      POSTGRES_DB: ${POSTGRES_DB:-crazydb}
+    # No host port: PostgreSQL stays on the internal Docker network.
+    # Local access (127.0.0.1:5432) lives in docker-compose.override.yml.
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-crazyuser} -d ${POSTGRES_DB:-crazydb}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
-  # Ton interface pgAdmin actuelle
+  # Local-only admin UI. Never exposed by the base/production setup.
   pgadmin:
     image: dpage/pgadmin4
     environment:
-      PGADMIN_DEFAULT_EMAIL: admin@crazyreal.com
-      PGADMIN_DEFAULT_PASSWORD: admin
-    ports:
-      - "5050:80"
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@crazyreal.com}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-admin}
     depends_on:
-      - db
+      db:
+        condition: service_healthy
 
 volumes:
   postgres_data:
