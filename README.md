@@ -61,7 +61,8 @@ CrazyReal/
 ├── backend/                # API NestJS
 │   ├── src/                # Modules auth, users, friends, chat, posts/challenges
 │   ├── prisma/             # Schéma, migrations, seed
-│   ├── docker-compose.yml  # API + PostgreSQL + pgAdmin
+│   ├── docker-compose.yml  # Dev : API + PostgreSQL + pgAdmin
+│   ├── docker-compose.prod.yml  # Prod : image build, DB non exposée
 │   └── .env.example
 └── .github/workflows/      # CI (build backend + APK Android)
 ```
@@ -148,7 +149,15 @@ Avec **Docker Compose**, `DATABASE_URL` est déjà injectée :
 
 `postgresql://crazyuser:crazypassword@db:5432/crazydb?schema=public`
 
-**pgAdmin** (optionnel) : http://localhost:5050 — `admin@crazyreal.com` / `admin`
+**pgAdmin** (optionnel, local uniquement) : http://localhost:5050 — `admin@crazyreal.com` / `admin`.
+Pour l’exposer sur la machine hôte, copier `docker-compose.override.example.yml`
+en `docker-compose.override.yml` : le port est alors lié à `127.0.0.1` et reste
+inaccessible depuis le réseau.
+
+Les identifiants PostgreSQL peuvent être surchargés avec `POSTGRES_USER`,
+`POSTGRES_PASSWORD` et `POSTGRES_DB` (valeurs de développement par défaut :
+`crazyuser` / `crazypassword` / `crazydb`). En production, ils sont obligatoires
+et proviennent de `.env.production`.
 
 ### Mobile — variables d’environnement
 
@@ -268,17 +277,43 @@ docker compose up --build
 
 Services :
 
-| Service | Port | Rôle |
-|---------|------|------|
-| `api` | 3000 | API NestJS (hot reload via volume) |
-| `db` | 5432 | PostgreSQL |
-| `pgadmin` | 5050 | Interface d’administration BDD |
+| Service | Accès | Rôle |
+|---------|-------|------|
+| `api` | `http://localhost:3000` | API NestJS (hot reload via volume) |
+| `db` | réseau Docker interne (`db:5432`), `127.0.0.1:5432` en local | PostgreSQL |
+| `pgadmin` | `http://localhost:5050` (local uniquement) | Interface d’administration BDD |
+
+`db` et `pgadmin` ne sont **pas exposés publiquement**. Pour y accéder depuis
+la machine hôte, copier `docker-compose.override.example.yml` en
+`docker-compose.override.yml` : les ports sont alors liés à `127.0.0.1` et
+restent inaccessibles depuis le réseau. L’API applique les migrations
+versionnées (`prisma migrate deploy`) à chaque démarrage.
 
 Arrêt et suppression des volumes (réinitialise la BDD) :
 
 ```bash
 docker compose down -v
 ```
+
+### Déploiement production (Docker)
+
+L’image de production est un build multi-stage sans devDependencies, lancée
+avec `node dist/main` (aucun hot reload) sous un utilisateur non-root. Les
+migrations sont appliquées au démarrage par `docker-entrypoint.sh`.
+
+```bash
+cd backend
+cp .env.production.example .env.production   # renseigner les secrets
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+```
+
+Points clés :
+
+- Aucun volume de code source n’est monté : l’image est immuable.
+- `db` n’a **aucun port publié** et `pgadmin` n’est pas démarré.
+- L’API n’écoute que sur `127.0.0.1:3000` : placer un reverse proxy TLS devant.
+- Les médias uploadés sont conservés dans le volume `uploads_data`.
+- Ne jamais committer `.env.production`.
 
 ### Installation locale (sans Docker)
 
@@ -449,10 +484,28 @@ Commandes :
 
 ```bash
 cd backend
-npx prisma migrate deploy    # appliquer les migrations
+npx prisma migrate deploy    # appliquer les migrations versionnées
+npx prisma migrate status    # vérifier l’état des migrations
 npx prisma studio            # interface graphique
 npm run db:seed              # challenges hebdomadaires de démo
 ```
+
+Les migrations sont **versionnées** (`prisma/migrations/`) et appliquées avec
+`prisma migrate deploy` au démarrage des conteneurs (dev et prod). `prisma db
+push` n’est plus utilisé.
+
+> **Base existante créée avec `db push`** : `migrate deploy` tenterait de rejouer
+> toutes les migrations. Pour éviter cela, marquer les migrations déjà présentes
+> comme appliquées avant le premier déploiement :
+>
+> ```bash
+> # Pour chaque migration déjà présente dans la base :
+> npx prisma migrate resolve --applied <nom_du_dossier_migration>
+> npx prisma migrate status   # doit indiquer "Database schema is up to date"
+> ```
+>
+> En développement, le plus simple reste de réinitialiser le volume :
+> `docker compose down -v` (destructif).
 
 Types de challenge : `WEEKLY_A`, `WEEKLY_B`, `SPECIAL` (durées actives : 84 h / 84 h / 24 h).
 
@@ -503,7 +556,7 @@ Les changements uniquement sur des fichiers `.md` ne déclenchent pas la CI (`pa
 | L’app mobile ne joint pas l’API | Vérifier `API_BASE_URL`, pare-feu, même réseau ; sur Android utiliser `10.0.2.2` pour localhost |
 | `401 Unauthorized` | Token expiré — se reconnecter ; vérifier `JWT_SECRET` identique entre redémarrages |
 | Aucun challenge actif | Lancer `npm run db:seed` ou créer un challenge actif en BDD |
-| Erreur Prisma au démarrage Docker | Attendre que PostgreSQL soit prêt ; `docker compose down -v` puis relancer |
+| Erreur Prisma au démarrage Docker | Attendre que PostgreSQL soit prêt ; vérifier `npx prisma migrate status`. Ne pas utiliser `db push` : si la base existait avant les migrations, faire un *baseline* (`migrate resolve --applied`), ou réinitialiser le volume en dev (`docker compose down -v`, destructif) |
 | Caméra indisponible | Tester sur mobile physique ou émulateur, pas sur Web |
 
 ---

@@ -1,0 +1,17 @@
+# Keep the build context small and never bake local state or secrets into images.
+node_modules
+dist
+coverage
+uploads
+.env
+.env.*
+!.env.example
+!.env.production.example
+*.log
+.git
+.gitignore
+.idea
+.vscode
+docker-compose*.yml
+Dockerfile
+README.md
