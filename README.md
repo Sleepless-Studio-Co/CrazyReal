@@ -22,6 +22,8 @@ Projet **EIP** (Epitech) — monorepo **Flutter** (client) + **NestJS** (API).
 - [Base de données](#base-de-données)
 - [Tests et qualité](#tests-et-qualité)
 - [CI / CD](#ci--cd)
+- [Releases](#releases)
+- [Déployer en prod](#déployer-en-prod)
 - [Dépannage](#dépannage)
 - [Licence](#licence)
 
@@ -76,7 +78,7 @@ CrazyReal/
 
 ### Backend (installation locale)
 
-- [Node.js](https://nodejs.org/) **20.x**
+- [Node.js](https://nodejs.org/) **24.x** (LTS)
 - [PostgreSQL](https://www.postgresql.org/) **15+**
 
 ### Mobile
@@ -488,11 +490,105 @@ Workflow GitHub Actions : `.github/workflows/ci.yml`
 | **Test Backend** | Modifications dans `backend/` | `npm ci` + `npm run test` |
 | **Test Mobile** | Modifications dans `mobile/` | `flutter analyze` + `flutter test` |
 | **Build Backend** | Modifications dans `backend/` | `npm ci` + `npm run build` |
-| **Build Mobile (Android)** | Modifications dans `mobile/` | APK release en artifact |
-| **Semantic Release** | Push sur `main` | Versioning automatique |
-| **Upload Release Assets** | Tags `v*.*.*` | APK attaché à la release GitHub |
+| **Docker Backend** | Modifications dans `backend/`, tags `backend-v*` | Build de l'image de prod + test de fumée (`/health`) ; publication sur GHCR sur tag `backend-v*` |
+| **Build Mobile (Android)** | Modifications dans `mobile/` | APK release en artifact (APK + AAB sur tag `mobile-v*`) |
+| **Semantic Release** | Push sur `main` | Versioning automatique (backend puis mobile) |
+| **Upload Release Assets** | Tags `mobile-v*.*.*` | APK + AAB attachés à la release GitHub |
 
 Les changements uniquement sur des fichiers `.md` ne déclenchent pas la CI (`paths-ignore`).
+
+---
+
+## Releases
+
+Le backend et le mobile sont versionnés séparément par
+[semantic-release](https://semantic-release.gitbook.io/) +
+[semantic-release-monorepo](https://github.com/pmowrer/semantic-release-monorepo),
+à partir des messages de commit (**Conventional Commits** : `fix:` → patch, `feat:` → minor,
+`BREAKING CHANGE` → major).
+
+| Composant | Config | Tag | Changelog |
+|-----------|--------|-----|-----------|
+| Backend | `backend/.releaserc.json` | `backend-vX.Y.Z` | commits touchant `backend/` |
+| Mobile | `mobile/.releaserc.json` | `mobile-vX.Y.Z` | commits touchant `mobile/` |
+
+`mobile/package.json` n'existe que pour semantic-release-monorepo (il délimite le package).
+
+Sur `main`, le job **Semantic Release** lance semantic-release dans `backend/` puis dans `mobile/`.
+Les tags sont poussés avec `SEMANTIC_RELEASE_TOKEN`, ce qui relance la CI sur le tag :
+
+- `backend-v*` → tests + build backend ;
+- `mobile-v*` → tests mobile + build APK/AAB (`--build-name` = version du tag,
+  `--build-number` = numéro de run) puis ajout des deux fichiers à la release.
+
+Les anciens tags `vX.Y.Z` (release commune) sont conservés pour l'historique.
+
+Vérifier localement la prochaine version (sans token GitHub) :
+
+```bash
+cd backend   # ou mobile
+npx -p semantic-release@25 -p semantic-release-monorepo@8 semantic-release --dry-run --no-ci \
+  --repository-url "$(git remote get-url origin)" \
+  --plugins @semantic-release/commit-analyzer,@semantic-release/release-notes-generator
+```
+
+---
+
+## Déployer en prod
+
+La prod tourne sur une VM Linux avec Docker Compose : `api` (image publiée sur GHCR),
+`db` (PostgreSQL, volume persistant) et `caddy` (HTTPS automatique, ports 80/443).
+Ni l'API ni la base ne sont exposées directement. Il n'y a pas de déploiement automatique.
+
+Chaque tag `backend-vX.Y.Z` publie `ghcr.io/sleepless-studio-co/crazyreal-backend:X.Y.Z`
+et `:latest`. Au démarrage, le conteneur applique les migrations (`prisma migrate deploy`)
+puis lance l'API.
+
+### Première installation
+
+Sur la VM, copier `backend/docker-compose.prod.yml`, `backend/Caddyfile` et
+`backend/.env.prod.example` dans un dossier (ex. `~/crazyreal`), puis :
+
+```bash
+cd ~/crazyreal
+cp .env.prod.example .env.prod   # remplir DOMAIN, POSTGRES_PASSWORD, JWT_SECRET…
+chmod 600 .env.prod
+```
+
+Le domaine (`DOMAIN`) doit pointer vers la VM, avec les ports 80 et 443 ouverts.
+
+### Se connecter à GHCR
+
+Créer un *personal access token (classic)* avec le scope `read:packages` (un compte
+ayant accès au dépôt), puis :
+
+```bash
+echo "<TOKEN>" | docker login ghcr.io -u <utilisateur-github> --password-stdin
+```
+
+### Déployer / mettre à jour
+
+```bash
+cd ~/crazyreal
+# Optionnel : figer une version via API_TAG=X.Y.Z dans .env.prod (sinon latest)
+docker compose -f docker-compose.prod.yml --env-file .env.prod pull
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d
+```
+
+`--env-file .env.prod` est obligatoire : il fournit `DOMAIN`, `API_TAG` et les identifiants
+PostgreSQL au fichier Compose.
+
+### Logs et état
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod ps
+docker compose -f docker-compose.prod.yml --env-file .env.prod logs -f api
+docker compose -f docker-compose.prod.yml --env-file .env.prod logs --tail 100 caddy
+curl https://<DOMAIN>/health    # {"status":"ok"} si l'API et la base répondent
+```
+
+Revenir à une version précédente : `API_TAG=X.Y.Z` dans `.env.prod`, puis `pull` et `up -d`.
+Attention, les migrations ne sont pas annulées automatiquement.
 
 ---
 

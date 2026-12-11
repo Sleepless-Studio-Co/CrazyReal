@@ -4,3 +4,4 @@
 /.vscode
 backend/uploads/
 mobile/android/build/
+.env.prod
