@@ -271,6 +271,7 @@ class MainScreen extends StatefulWidget {
 class _MainScreenState extends State<MainScreen> {
   int _selectedIndex = 0;
   final GlobalKey<HomePageState> _homeKey = GlobalKey<HomePageState>();
+  final GlobalKey<AccountPageState> _accountKey = GlobalKey<AccountPageState>();
 
   late final List<Widget> _pages;
 
@@ -290,6 +291,7 @@ class _MainScreenState extends State<MainScreen> {
         onSendChallenge: _openCameraFor,
       ),
       AccountPage(
+        key: _accountKey,
         onLoggedOut: widget.onLoggedOut,
         onUnauthorized: widget.onUnauthorized,
       ),
@@ -326,6 +328,11 @@ class _MainScreenState extends State<MainScreen> {
     if (index == 0) {
       _homeKey.currentState?.setActive(true);
       _homeKey.currentState?.refreshFeed(showLoading: false);
+    }
+    if (index == 4) {
+      // Refresh the profile (and its streak) whenever the account tab is
+      // opened, e.g. right after posting a challenge.
+      _accountKey.currentState?.refreshProfile();
     }
   }
 

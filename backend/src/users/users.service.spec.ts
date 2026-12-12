@@ -7,9 +7,11 @@ import { Prisma } from '@prisma/client';
 import { Test, TestingModule } from '@nestjs/testing';
 import { UsersService } from './users.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { StreakService } from '../streak/streak.service';
 
 describe('UsersService', () => {
   let service: UsersService;
+  let streakService: { getStreakForUser: jest.Mock };
   let prismaService: {
     user: {
       create: jest.Mock;
@@ -41,6 +43,14 @@ describe('UsersService', () => {
     photoUrl: '/uploads/p.jpg',
     _count: { upVotes: 3 },
     upVotes: [{ id: 1 }],
+  };
+  const streak = {
+    current: 4,
+    best: 9,
+    status: 'active',
+    hasPostedInCurrentEdition: true,
+    currentEdition: null,
+    participatedEditions: 7,
   };
 
   /// `friendship.findFirst` = lien viewer↔cible, `friendship.count` = amis de la cible.
@@ -84,11 +94,15 @@ describe('UsersService', () => {
         findMany: jest.fn().mockResolvedValue([rawPost]),
       },
     };
+    streakService = {
+      getStreakForUser: jest.fn().mockResolvedValue(streak),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UsersService,
         { provide: PrismaService, useValue: prismaService },
+        { provide: StreakService, useValue: streakService },
       ],
     }).compile();
 
@@ -268,6 +282,7 @@ describe('UsersService', () => {
         isFriend: false,
         isSelf: false,
         friendCount: 4,
+        streak,
       });
       expect(profile?.posts).toHaveLength(1);
     });
@@ -294,6 +309,7 @@ describe('UsersService', () => {
         posts: [],
       });
       expect(prismaService.post.findMany).not.toHaveBeenCalled();
+      expect(streakService.getStreakForUser).not.toHaveBeenCalled();
     });
 
     it('does not leak createdAt on a locked profile', async () => {
@@ -321,6 +337,7 @@ describe('UsersService', () => {
         isPrivate: true,
         isFriend: true,
         isSelf: false,
+        streak,
       });
       expect(profile?.posts).toHaveLength(1);
     });
@@ -334,7 +351,7 @@ describe('UsersService', () => {
 
       const profile = await service.findPublicProfile(2, 2);
 
-      expect(profile).toMatchObject({ isSelf: true, isFriend: true });
+      expect(profile).toMatchObject({ isSelf: true, isFriend: true, streak });
       expect(profile?.posts).toHaveLength(1);
     });
 

@@ -75,6 +75,7 @@ model Challenge {
   registrations  ChallengeRegistration[]
 
   @@unique([date, type, conversationId])
+  @@index([conversationId, date])
 }
 
 model Post {
@@ -90,10 +91,12 @@ model Post {
   moderationStatus PostModerationStatus @default(PENDING)
   upVotes     UpVote[]
   reactions   PostReaction[]
+  shareLinks   ShareLink[]
+  reports      PostReport[]
 
   @@unique([userId, challengeId])
-  reports     PostReport[]
-  shareLinks  ShareLink[]
+  @@index([userId, createdAt])
+  @@index([userId, challengeId])
 }
 
 model PostReport {
