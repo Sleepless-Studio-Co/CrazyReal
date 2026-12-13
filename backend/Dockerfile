@@ -15,6 +15,9 @@ RUN npm install
 # Copier le reste du code source
 COPY . .
 
+# Générer le client Prisma avec le schéma présent dans l'image
+RUN npx prisma generate
+
 # Exposer le port de ton backend (généralement 3000 avec NestJS)
 EXPOSE 3000
 

@@ -181,6 +181,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get baseAvatars => 'Avatars de base';
 
   @override
+  String get useLetterAvatar => 'Utiliser ma lettre';
+
+  @override
   String get chooseFromGallery => 'Choisir depuis la galerie';
 
   @override
@@ -559,6 +562,25 @@ class AppLocalizationsFr extends AppLocalizations {
   String get accessibility => 'Accessibilité';
 
   @override
+  String get notifications => 'Notifications';
+
+  @override
+  String get notificationGroupMessages => 'Messages dans les groupes';
+
+  @override
+  String get notificationChallengeReminders => 'Rappels de défi';
+
+  @override
+  String get notificationChallengeRemindersDesc =>
+      'Rappels à 24 heures et 1 heure';
+
+  @override
+  String get notificationFriendRequests => 'Demandes d\'amis';
+
+  @override
+  String get notificationNewChallenges => 'Nouveaux défis';
+
+  @override
   String get theme => 'Apparence';
 
   @override
@@ -825,10 +847,71 @@ class AppLocalizationsFr extends AppLocalizations {
       'Deviens ami avec cette personne pour voir ses défis.';
 
   @override
+  String get profileFollow => 'S\'abonner';
+
+  @override
+  String get profileFollowing => 'Abonné';
+
+  @override
+  String get profileRequestFriend => 'Demander en ami';
+
+  @override
+  String get profileRequestPending => 'Demande envoyée';
+
+  @override
   String get profileLoadError => 'Impossible de charger le profil';
 
   @override
   String get profilePosts => 'Défis';
+
+  @override
+  String get streakCurrent => 'Série en cours';
+
+  @override
+  String streakInARow(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'défis d\'affilée',
+      one: 'défi d\'affilée',
+      zero: 'défis d\'affilée',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get streakBest => 'Record';
+
+  @override
+  String get streakAtRisk => 'Série en jeu — poste avant la fin du défi !';
+
+  @override
+  String streakTimeLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count heures restantes',
+      one: '1 heure restante',
+      zero: 'moins d\'une heure restante',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get streakKeepGoing =>
+      'Continue sur le défi en cours pour faire grandir ta série.';
+
+  @override
+  String get streakNoChallenge =>
+      'Aucun défi en cours — ta série est en sécurité jusqu\'au prochain.';
+
+  @override
+  String get streakStartHint =>
+      'Poste sur un défi global pour lancer ta série.';
+
+  @override
+  String get streakRestartHint =>
+      'Ta série est terminée — poste sur le prochain défi pour repartir.';
 
   @override
   String get topPostsTitle => 'Meilleurs défis';
@@ -938,4 +1021,32 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get adminIconLabel => 'Icône sur la carte';
+
+  @override
+  String get adminTranslationsTitle => 'Traductions';
+
+  @override
+  String get adminTranslationOriginal => 'Original (français)';
+
+  @override
+  String get adminTranslationAuto => 'Automatique';
+
+  @override
+  String get adminTranslationManual => 'Corrigée à la main';
+
+  @override
+  String get adminTranslationMissing => 'Pas traduit : le français est affiché';
+
+  @override
+  String get adminTranslationHint =>
+      'Les traductions sont faites par DeepL. Une traduction que tu corriges n\'est jamais écrasée, même si le texte français change.';
+
+  @override
+  String get adminTranslationResetAuto => 'Revenir à l\'auto';
+
+  @override
+  String get adminTranslationSaved => 'Traduction enregistrée';
+
+  @override
+  String get adminTranslationResetDone => 'Traduction automatique rétablie';
 }

@@ -14,6 +14,10 @@ describe('AppController', () => {
   let prismaService: {
     challenge: {
       findMany: jest.Mock<any>;
+      findUnique: jest.Mock<any>;
+    };
+    participant: {
+      findUnique: jest.Mock<any>;
     };
     post: {
       create: jest.Mock<any>;
@@ -32,6 +36,10 @@ describe('AppController', () => {
     prismaService = {
       challenge: {
         findMany: jest.fn(),
+        findUnique: jest.fn(),
+      },
+      participant: {
+        findUnique: jest.fn(),
       },
       post: {
         create: jest.fn(),
@@ -179,6 +187,46 @@ describe('AppController', () => {
       );
     });
 
+    it('should post to an explicit group challenge when the user is a member', async () => {
+      const now = new Date();
+      const file = {
+        filename: 'test-image.jpg',
+        originalname: 'test.jpg',
+      } as Express.Multer.File;
+      const user = {
+        userId: 123,
+        email: 'user@example.com',
+        username: 'test-user',
+      };
+
+      prismaService.challenge.findUnique.mockResolvedValue({
+        id: 77,
+        title: 'Group challenge',
+        conversationId: 5,
+        date: new Date(now.getTime() - 60 * 60 * 1000),
+        endsAt: new Date(now.getTime() + 60 * 60 * 1000),
+        isActive: true,
+      });
+      prismaService.participant.findUnique.mockResolvedValue({ id: 1 });
+      prismaService.post.create.mockResolvedValue({
+        id: 2,
+        photoUrl: '/uploads/test-image.jpg',
+        challengeId: 77,
+        userId: 123,
+      });
+
+      await appController.uploadPhoto(file, user, '77');
+
+      expect(prismaService.post.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            challengeId: 77,
+            userId: 123,
+          }),
+        }),
+      );
+    });
+
     it('should reject a second post for the same challenge and user', async () => {
       const now = new Date();
       const challenge = {
@@ -217,6 +265,7 @@ describe('AppController', () => {
 
   describe('getPosts', () => {
     it('uses public, accepted-friend, and own authors in the feed filter', async () => {
+      prismaService.challenge.findMany.mockResolvedValue([]);
       prismaService.friendship.findMany.mockResolvedValue([
         { userId: 10, friendId: 20, status: 'ACCEPTED' },
       ]);
