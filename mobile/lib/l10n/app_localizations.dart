@@ -416,6 +416,12 @@ abstract class AppLocalizations {
   /// **'Base avatars'**
   String get baseAvatars;
 
+  /// Reset the profile photo to the default letter avatar
+  ///
+  /// In en, this message translates to:
+  /// **'Use my letter'**
+  String get useLetterAvatar;
+
   /// Action to pick a custom photo
   ///
   /// In en, this message translates to:
@@ -1070,6 +1076,30 @@ abstract class AppLocalizations {
   /// **'Blocked users'**
   String get blockedUsers;
 
+  /// Profile action to block a user
+  ///
+  /// In en, this message translates to:
+  /// **'Block user'**
+  String get blockUser;
+
+  /// Button to unblock a user
+  ///
+  /// In en, this message translates to:
+  /// **'Unblock'**
+  String get unblock;
+
+  /// Empty blocked users list
+  ///
+  /// In en, this message translates to:
+  /// **'You have not blocked anyone.'**
+  String get noBlockedUsers;
+
+  /// Confirmation after unblocking a user
+  ///
+  /// In en, this message translates to:
+  /// **'User unblocked.'**
+  String get userUnblocked;
+
   /// Permissions settings section header
   ///
   /// In en, this message translates to:
@@ -1087,6 +1117,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Accessibility'**
   String get accessibility;
+
+  /// Notifications settings section header
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications'**
+  String get notifications;
+
+  /// Group message notification toggle
+  ///
+  /// In en, this message translates to:
+  /// **'Messages in groups'**
+  String get notificationGroupMessages;
+
+  /// Challenge reminder notification toggle
+  ///
+  /// In en, this message translates to:
+  /// **'Challenge reminders'**
+  String get notificationChallengeReminders;
+
+  /// Challenge reminder timing
+  ///
+  /// In en, this message translates to:
+  /// **'Reminders at 24 hours and 1 hour'**
+  String get notificationChallengeRemindersDesc;
+
+  /// Friend request notification toggle
+  ///
+  /// In en, this message translates to:
+  /// **'Friend requests'**
+  String get notificationFriendRequests;
+
+  /// New challenge notification toggle
+  ///
+  /// In en, this message translates to:
+  /// **'New challenges'**
+  String get notificationNewChallenges;
 
   /// Theme selection tile
   ///
@@ -1172,6 +1238,12 @@ abstract class AppLocalizations {
   /// **'To confirm, type {word} below.'**
   String deleteAccountConfirmPrompt(String word);
 
+  /// Label for the account deletion confirmation field
+  ///
+  /// In en, this message translates to:
+  /// **'Confirmation word'**
+  String get deleteAccountConfirmHint;
+
   /// Create a new group chat button
   ///
   /// In en, this message translates to:
@@ -1189,12 +1261,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Messages'**
   String get messages;
-
-  /// Label of the deletion confirmation text field
-  ///
-  /// In en, this message translates to:
-  /// **'Confirmation word'**
-  String get deleteAccountConfirmHint;
 
   /// Admin section header and tile in settings
   ///
@@ -1472,6 +1538,18 @@ abstract class AppLocalizations {
   /// **'Could not load challenges'**
   String get adminLoadError;
 
+  /// Button that starts the Google sign-in flow
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with Google'**
+  String get signInWithGoogle;
+
+  /// Separator label between login methods
+  ///
+  /// In en, this message translates to:
+  /// **'or'**
+  String get orDivider;
+
   /// Screen reader label for the tappable avatar
   ///
   /// In en, this message translates to:
@@ -1508,6 +1586,30 @@ abstract class AppLocalizations {
   /// **'Become friends to see their challenges.'**
   String get profilePrivateMessage;
 
+  /// No description provided for @profileFollow.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow'**
+  String get profileFollow;
+
+  /// No description provided for @profileFollowing.
+  ///
+  /// In en, this message translates to:
+  /// **'Following'**
+  String get profileFollowing;
+
+  /// No description provided for @profileRequestFriend.
+  ///
+  /// In en, this message translates to:
+  /// **'Add friend'**
+  String get profileRequestFriend;
+
+  /// No description provided for @profileRequestPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Request sent'**
+  String get profileRequestPending;
+
   /// Profile load error
   ///
   /// In en, this message translates to:
@@ -1519,6 +1621,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Challenges'**
   String get profilePosts;
+
+  /// Label above the streak counter
+  ///
+  /// In en, this message translates to:
+  /// **'Current streak'**
+  String get streakCurrent;
+
+  /// Unit shown next to the streak counter
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{challenges in a row} =1{challenge in a row} other{challenges in a row}}'**
+  String streakInARow(int count);
+
+  /// Label of the best streak record
+  ///
+  /// In en, this message translates to:
+  /// **'Best'**
+  String get streakBest;
+
+  /// Warning shown during the grace period of an active streak
+  ///
+  /// In en, this message translates to:
+  /// **'Streak at risk — post before the challenge ends!'**
+  String get streakAtRisk;
+
+  /// Time remaining before the current streak challenge closes
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{less than an hour left} =1{1 hour left} other{{count} hours left}}'**
+  String streakTimeLeft(int count);
+
+  /// Encouragement when the current challenge is answered
+  ///
+  /// In en, this message translates to:
+  /// **'Keep posting in the current challenge to grow your streak.'**
+  String get streakKeepGoing;
+
+  /// Shown when a streak exists but no global challenge is currently open
+  ///
+  /// In en, this message translates to:
+  /// **'No challenge running right now — your streak is safe until the next one.'**
+  String get streakNoChallenge;
+
+  /// Empty state of the streak card
+  ///
+  /// In en, this message translates to:
+  /// **'Post in a global challenge to start your streak.'**
+  String get streakStartHint;
+
+  /// Shown after a streak has been broken
+  ///
+  /// In en, this message translates to:
+  /// **'Your streak ended — post in the next challenge to start again.'**
+  String get streakRestartHint;
 
   /// Title of the page listing the most upvoted posts of completed challenges
   ///
@@ -1669,6 +1825,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Map icon'**
   String get adminIconLabel;
+
+  /// Title of the challenge translations screen and button tooltip
+  ///
+  /// In en, this message translates to:
+  /// **'Translations'**
+  String get adminTranslationsTitle;
+
+  /// Header of the original French text on the translations screen
+  ///
+  /// In en, this message translates to:
+  /// **'Original (French)'**
+  String get adminTranslationOriginal;
+
+  /// Status of a DeepL translation
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic'**
+  String get adminTranslationAuto;
+
+  /// Status of a translation corrected by an admin
+  ///
+  /// In en, this message translates to:
+  /// **'Edited by hand'**
+  String get adminTranslationManual;
+
+  /// Status when a language has no translation
+  ///
+  /// In en, this message translates to:
+  /// **'Not translated: French is shown'**
+  String get adminTranslationMissing;
+
+  /// Explanation at the top of the translations screen
+  ///
+  /// In en, this message translates to:
+  /// **'Translations are made by DeepL. A translation you edit is never overwritten, even if the French text changes.'**
+  String get adminTranslationHint;
+
+  /// Button that drops a manual translation and asks DeepL again
+  ///
+  /// In en, this message translates to:
+  /// **'Back to automatic'**
+  String get adminTranslationResetAuto;
+
+  /// Snackbar after saving a manual translation
+  ///
+  /// In en, this message translates to:
+  /// **'Translation saved'**
+  String get adminTranslationSaved;
+
+  /// Snackbar after resetting a translation
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic translation restored'**
+  String get adminTranslationResetDone;
 }
 
 class _AppLocalizationsDelegate

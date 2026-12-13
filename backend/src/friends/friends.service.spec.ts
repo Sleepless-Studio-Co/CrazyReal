@@ -9,7 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { NotificationGateway } from '../bootstrap/notification.gateway';
 
 describe('FriendsService', () => {
-  let notificationGateway: { sendToUser: jest.Mock };
+  let notificationGateway: { sendToUsers: jest.Mock };
   let service: FriendsService;
   let prismaService: {
     user: {
@@ -23,10 +23,16 @@ describe('FriendsService', () => {
       delete: jest.Mock;
       findMany: jest.Mock;
     };
+    conversation: {
+      findMany: jest.Mock;
+    };
+    participant: {
+      deleteMany: jest.Mock;
+    };
   };
 
   beforeEach(async () => {
-    notificationGateway = { sendToUser: jest.fn() };
+    notificationGateway = { sendToUsers: jest.fn() };
     prismaService = {
       user: {
         findUnique: jest.fn(),
@@ -38,6 +44,12 @@ describe('FriendsService', () => {
         update: jest.fn(),
         delete: jest.fn(),
         findMany: jest.fn(),
+      },
+      conversation: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      participant: {
+        deleteMany: jest.fn(),
       },
     };
 
@@ -85,10 +97,34 @@ describe('FriendsService', () => {
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
-    it('should create a pending request when target is valid and no relation exists', async () => {
+    it('follows a public account immediately, without a request notification', async () => {
       prismaService.user.findUnique.mockResolvedValue({
         id: 2,
         username: 'bob',
+        isPrivate: false,
+      });
+      prismaService.friendship.findFirst.mockResolvedValue(null);
+      prismaService.friendship.create.mockResolvedValue({
+        id: 10,
+        status: 'ACCEPTED',
+        requester: { username: 'alice' },
+      });
+
+      await service.sendFriendRequest(1, 'bob');
+
+      expect(prismaService.friendship.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { userId: 1, friendId: 2, status: 'ACCEPTED' },
+        }),
+      );
+      expect(notificationGateway.sendToUsers).not.toHaveBeenCalled();
+    });
+
+    it('should create a pending request when target is private and no relation exists', async () => {
+      prismaService.user.findUnique.mockResolvedValue({
+        id: 2,
+        username: 'bob',
+        isPrivate: true,
       });
       prismaService.friendship.findFirst.mockResolvedValue(null);
       prismaService.friendship.create.mockResolvedValue({
@@ -111,12 +147,13 @@ describe('FriendsService', () => {
           requester: { select: { username: true } },
         },
       });
-      expect(notificationGateway.sendToUser).toHaveBeenCalledWith(
-        2,
+      expect(notificationGateway.sendToUsers).toHaveBeenCalledWith(
+        [2],
         'friendRequestReceived',
         {
           requesterUsername: 'alice',
         },
+        'notifyFriendRequests',
       );
       expect(result).toEqual({
         id: 10,
@@ -248,6 +285,19 @@ describe('FriendsService', () => {
       });
       expect(result).toEqual({ id: 7, status: 'BLOCKED' });
     });
+
+    it('should make the blocker leave shared groups without removing the blocked user', async () => {
+      prismaService.user.findUnique.mockResolvedValue({ id: 2, username: 'bob' });
+      prismaService.friendship.findFirst.mockResolvedValue(null);
+      prismaService.friendship.create.mockResolvedValue({ id: 1, status: 'BLOCKED' });
+      prismaService.conversation.findMany.mockResolvedValue([{ id: 42 }]);
+
+      await service.blockUser(1, 'bob');
+
+      expect(prismaService.participant.deleteMany).toHaveBeenCalledWith({
+        where: { conversationId: { in: [42] }, userId: 1 },
+      });
+    });
   });
 
   describe('sendFriendRequest (relations existantes)', () => {
@@ -278,7 +328,7 @@ describe('FriendsService', () => {
           BadRequestException,
         );
         expect(prismaService.friendship.create).not.toHaveBeenCalled();
-        expect(notificationGateway.sendToUser).not.toHaveBeenCalled();
+        expect(notificationGateway.sendToUsers).not.toHaveBeenCalled();
       },
     );
 
@@ -287,7 +337,7 @@ describe('FriendsService', () => {
       prismaService.friendship.findFirst.mockResolvedValue({ id: 5, status: 'BLOCKED' });
 
       await expect(service.sendFriendRequest(1, 'bob')).rejects.toBeInstanceOf(ForbiddenException);
-      expect(notificationGateway.sendToUser).not.toHaveBeenCalled();
+      expect(notificationGateway.sendToUsers).not.toHaveBeenCalled();
     });
   });
 

@@ -5,6 +5,10 @@ export interface AuthUser {
   avatarUrl?: string | null;
   avatarKey?: string | null;
   isPrivate: boolean;
+  notifyGroupMessages?: boolean;
+  notifyChallengeReminders?: boolean;
+  notifyFriendRequests?: boolean;
+  notifyNewChallenges?: boolean;
   isBanned?: boolean;
   banReason?: string | null;
   bannedAt?: Date | null;
@@ -13,7 +17,7 @@ export interface AuthUser {
 }
 
 export interface AuthUserWithPassword extends AuthUser {
-  password: string;
+  password: string | null;
 }
 
 export interface ValidatedUser {
