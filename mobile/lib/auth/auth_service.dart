@@ -358,6 +358,12 @@ class AuthService {
     return data;
   }
 
+  Future<Map<String, dynamic>> clearAvatar() async {
+    final data = await _authedJson('DELETE', '/users/me/avatar');
+    await _saveUserIfPresent(data['user']);
+    return data;
+  }
+
   Future<Map<String, dynamic>> updatePrivacy(bool isPrivate) async {
     final data = await _authedJson(
       'PATCH',

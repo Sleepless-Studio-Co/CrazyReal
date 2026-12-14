@@ -8,6 +8,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { deleteUploads } from '../media/delete-uploads';
 import { PrismaService } from '../prisma/prisma.service';
+import { StreakService } from '../streak/streak.service';
 import * as bcrypt from 'bcrypt';
 import {
   formatPostWithUpvotes,
@@ -34,7 +35,10 @@ const USER_SELECT = {
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly streakService: StreakService,
+  ) {}
 
   async registerDeviceToken(userId: number, deviceToken: DeviceTokenDto) {
     return this.prisma.deviceToken.upsert({
@@ -595,11 +599,16 @@ export class UsersService {
       }
 
       // Group-challenge posts stay inside their group feed.
-      const posts = await this.prisma.post.findMany({
-        where: { userId: targetId, challenge: { conversationId: null } },
-        orderBy: { createdAt: 'desc' },
-        include: postIncludeWithUpvotes(requesterId),
-      });
+      const [posts, streak] = await Promise.all([
+        this.prisma.post.findMany({
+          where: { userId: targetId, challenge: { conversationId: null } },
+          orderBy: { createdAt: 'desc' },
+          include: postIncludeWithUpvotes(requesterId),
+        }),
+        // The streak is a bonus on the public profile: never fail the whole
+        // profile because its computation failed.
+        this.streakService.getStreakForUser(targetId).catch(() => null),
+      ]);
 
       return {
         ...target,
@@ -607,6 +616,7 @@ export class UsersService {
         isSelf,
         friendshipStatus,
         friendCount,
+        streak,
         posts: posts.map(formatPostWithUpvotes),
       };
     } catch (error) {
