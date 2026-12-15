@@ -14,6 +14,10 @@ import {
   postIncludeWithUpvotes,
 } from '../posts/post.utils';
 import type { DeviceTokenDto } from './dto/device-token.dto';
+import {
+  getViewerRelations,
+  visiblePostWhere,
+} from '../posts/post-visibility';
 
 const USER_SELECT = {
   id: true,
@@ -609,11 +613,18 @@ export class UsersService {
 
       // Group-challenge posts stay inside their group feed.
       const [posts, streak] = await Promise.all([
-        this.prisma.post.findMany({
-          where: { userId: targetId, challenge: { conversationId: null } },
-          orderBy: { createdAt: 'desc' },
-          include: postIncludeWithUpvotes(requesterId),
-        }),
+        getViewerRelations(this.prisma, requesterId).then((relations) =>
+          this.prisma.post.findMany({
+            where: {
+              AND: [
+                visiblePostWhere(requesterId, relations),
+                { userId: targetId, challenge: { conversationId: null } },
+              ],
+            },
+            orderBy: { createdAt: 'desc' },
+            include: postIncludeWithUpvotes(requesterId),
+          }),
+        ),
         // The streak is a bonus on the public profile: never fail the whole
         // profile because its computation failed.
         this.streakService.getStreakForUser(targetId).catch(() => null),
@@ -626,7 +637,8 @@ export class UsersService {
         friendshipStatus,
         friendCount,
         streak,
-        posts: posts.map(formatPostWithUpvotes),
+        // Arrow function: map would otherwise pass the index as userId.
+        posts: posts.map((post) => formatPostWithUpvotes(post, requesterId)),
       };
     } catch (error) {
       if (error instanceof NotFoundException) throw error;
