@@ -17,6 +17,7 @@ import { ShareModule } from './share/share.module';
 import { ChallengeIdeasModule } from './challenge-ideas/challenge-ideas.module';
 import { TranslationModule } from './translation/translation.module';
 import { HealthController } from './health.controller';
+import { MediaModule } from './media/media.module';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { HealthController } from './health.controller';
       envFilePath: '.env',
     }),
     PrismaModule,
+    MediaModule,
     ThrottlerModule.forRoot([
       {
         ttl: 60000,
