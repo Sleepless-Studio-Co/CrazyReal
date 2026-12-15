@@ -15,6 +15,8 @@ import { UpVotesModule } from './upvotes/upvotes.module';
 import { NotificationsModule } from './bootstrap/notifications.module';
 import { ShareModule } from './share/share.module';
 import { ChallengeIdeasModule } from './challenge-ideas/challenge-ideas.module';
+import { TranslationModule } from './translation/translation.module';
+import { HealthController } from './health.controller';
 
 @Module({
   imports: [
@@ -39,8 +41,9 @@ import { ChallengeIdeasModule } from './challenge-ideas/challenge-ideas.module';
     NotificationsModule,
     ShareModule,
     ChallengeIdeasModule,
+    TranslationModule,
   ],
-  controllers: [AppController],
+  controllers: [AppController, HealthController],
   providers: [
     AdminBootstrapService,
     {

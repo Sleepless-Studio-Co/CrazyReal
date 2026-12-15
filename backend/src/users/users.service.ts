@@ -7,11 +7,13 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { StreakService } from '../streak/streak.service';
 import * as bcrypt from 'bcrypt';
 import {
   formatPostWithUpvotes,
   postIncludeWithUpvotes,
 } from '../posts/post.utils';
+import type { DeviceTokenDto } from './dto/device-token.dto';
 
 const USER_SELECT = {
   id: true,
@@ -20,6 +22,10 @@ const USER_SELECT = {
   avatarUrl: true,
   avatarKey: true,
   isPrivate: true,
+  notifyGroupMessages: true,
+  notifyChallengeReminders: true,
+  notifyFriendRequests: true,
+  notifyNewChallenges: true,
   isBanned: true,
   banReason: true,
   bannedAt: true,
@@ -28,7 +34,27 @@ const USER_SELECT = {
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly streakService: StreakService,
+  ) {}
+
+  async registerDeviceToken(userId: number, deviceToken: DeviceTokenDto) {
+    return this.prisma.deviceToken.upsert({
+      where: { token: deviceToken.token },
+      update: { userId, platform: deviceToken.platform },
+      create: {
+        userId,
+        token: deviceToken.token,
+        platform: deviceToken.platform,
+      },
+    });
+  }
+
+  async removeDeviceToken(userId: number, token: string) {
+    await this.prisma.deviceToken.deleteMany({ where: { userId, token } });
+    return { success: true };
+  }
 
   private handlePrismaError(error: unknown): never {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
@@ -278,6 +304,10 @@ export class UsersService {
           avatarUrl: true,
           avatarKey: true,
           isPrivate: true,
+          notifyGroupMessages: true,
+          notifyChallengeReminders: true,
+          notifyFriendRequests: true,
+          notifyNewChallenges: true,
           isBanned: true,
           banReason: true,
           bannedAt: true,
@@ -422,6 +452,22 @@ export class UsersService {
     }
   }
 
+  async updateNotifications(
+    userId: number,
+    updates: {
+      notifyGroupMessages: boolean;
+      notifyChallengeReminders: boolean;
+      notifyFriendRequests: boolean;
+      notifyNewChallenges: boolean;
+    },
+  ) {
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: updates,
+      select: USER_SELECT,
+    });
+  }
+
   async deleteAccount(userId: number) {
     try {
       // Dependent rows (posts, messages, participants, friendships, upvotes,
@@ -451,17 +497,19 @@ export class UsersService {
       }
 
       const isSelf = target.id === requesterId;
-      const isFriend =
-        isSelf ||
-        (await this.prisma.friendship.count({
-          where: {
-            status: 'ACCEPTED',
-            OR: [
-              { userId: requesterId, friendId: targetId },
-              { userId: targetId, friendId: requesterId },
-            ],
-          },
-        })) > 0;
+      const relation = isSelf
+        ? null
+        : await this.prisma.friendship.findFirst({
+            where: {
+              OR: [
+                { userId: requesterId, friendId: targetId },
+                { userId: targetId, friendId: requesterId },
+              ],
+            },
+            select: { status: true },
+          });
+      const friendshipStatus = relation?.status ?? null;
+      const isFriend = isSelf || friendshipStatus === 'ACCEPTED';
 
       const isBlocked =
         !isFriend &&
@@ -505,23 +553,31 @@ export class UsersService {
           isPrivate: true,
           isFriend: false,
           isSelf: false,
+          friendshipStatus,
           friendCount,
           posts: [],
         };
       }
 
       // Group-challenge posts stay inside their group feed.
-      const posts = await this.prisma.post.findMany({
-        where: { userId: targetId, challenge: { conversationId: null } },
-        orderBy: { createdAt: 'desc' },
-        include: postIncludeWithUpvotes(requesterId),
-      });
+      const [posts, streak] = await Promise.all([
+        this.prisma.post.findMany({
+          where: { userId: targetId, challenge: { conversationId: null } },
+          orderBy: { createdAt: 'desc' },
+          include: postIncludeWithUpvotes(requesterId),
+        }),
+        // The streak is a bonus on the public profile: never fail the whole
+        // profile because its computation failed.
+        this.streakService.getStreakForUser(targetId).catch(() => null),
+      ]);
 
       return {
         ...target,
         isFriend,
         isSelf,
+        friendshipStatus,
         friendCount,
+        streak,
         posts: posts.map(formatPostWithUpvotes),
       };
     } catch (error) {

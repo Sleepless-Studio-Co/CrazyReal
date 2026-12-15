@@ -8,6 +8,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:video_player/video_player.dart';
 import 'l10n/app_localizations.dart';
 import 'auth/auth_service.dart';
+import 'locale_notifier.dart';
 import 'utils/media_url.dart';
 import 'widgets/paper.dart';
 
@@ -200,7 +201,7 @@ class _NewPageState extends State<NewPage> {
 
       final response = await http.get(
         Uri.parse('$baseUrl/challenges/available'),
-        headers: {'Authorization': 'Bearer $token'},
+        headers: {'Authorization': 'Bearer $token', ...localeHeaders()},
       );
 
       if (response.statusCode == 200) {
@@ -388,6 +389,7 @@ class _NewPageState extends State<NewPage> {
           http.MultipartRequest('POST', Uri.parse('$baseUrl/posts'));
 
       request.headers['Authorization'] = 'Bearer $token';
+      request.headers.addAll(localeHeaders());
       request.files.add(await http.MultipartFile.fromPath(
         'file',
         filePath,
