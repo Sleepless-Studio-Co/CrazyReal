@@ -8,11 +8,22 @@ import { ConfigService } from '@nestjs/config';
 import { UsersService } from '../users/users.service';
 import { PrismaService } from '../prisma/prisma.service';
 import * as bcrypt from 'bcrypt';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { JwtPayload } from './interfaces/jwt-payload.interface';
-import { AuthUser, AuthUserWithPassword } from './interfaces/auth-user.interface';
+import {
+  AuthUser,
+  AuthUserWithPassword,
+} from './interfaces/auth-user.interface';
 import { EmailVerificationService } from './email-verification.service';
 import { GoogleAuthService } from './google-auth.service';
+
+// Two refreshes racing with the same token (app resuming, several requests)
+// must not be mistaken for a stolen token being replayed.
+const REFRESH_REUSE_GRACE_MS = 60_000;
+
+export function hashRefreshToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
 
 @Injectable()
 export class AuthService {
@@ -25,8 +36,12 @@ export class AuthService {
     private googleAuthService: GoogleAuthService,
   ) {}
 
-  async validateUser(email: string, password: string): Promise<AuthUser | null> {
-    const user: AuthUserWithPassword | null = await this.usersService.findByEmailWithPassword(email);
+  async validateUser(
+    email: string,
+    password: string,
+  ): Promise<AuthUser | null> {
+    const user: AuthUserWithPassword | null =
+      await this.usersService.findByEmailWithPassword(email);
     if (!user || !user.password) {
       // Unknown account or a password-less account (e.g. Google-only).
       return null;
@@ -43,13 +58,17 @@ export class AuthService {
 
   private async generateRefreshToken(userId: number): Promise<string> {
     const token = randomBytes(64).toString('hex');
-    const expirationDays = parseInt(this.configService.get<string>('JWT_REFRESH_EXPIRATION') || '30', 10);
+    const expirationDays = parseInt(
+      this.configService.get<string>('JWT_REFRESH_EXPIRATION') || '30',
+      10,
+    );
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + expirationDays);
 
+    // Only the hash is stored: a database leak no longer hands out sessions.
     await this.prisma.refreshToken.create({
       data: {
-        token,
+        token: hashRefreshToken(token),
         userId,
         expiresAt,
       },
@@ -58,8 +77,14 @@ export class AuthService {
     return token;
   }
 
-  private generateAccessToken(user: Pick<AuthUser, 'id' | 'email' | 'username'>): string {
-    const payload: JwtPayload = { email: user.email, sub: user.id, username: user.username };
+  private generateAccessToken(
+    user: Pick<AuthUser, 'id' | 'email' | 'username'>,
+  ): string {
+    const payload: JwtPayload = {
+      email: user.email,
+      sub: user.id,
+      username: user.username,
+    };
     return this.jwtService.sign(payload);
   }
 
@@ -212,31 +237,79 @@ export class AuthService {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
   }
 
+  /**
+   * Exchanges a refresh token for a new access token and, unless
+   * REFRESH_TOKEN_ROTATION=false, a new refresh token (the old one is revoked).
+   * Presenting an already-rotated token again means it leaked: every session
+   * of the account is revoked.
+   */
   async refresh(refreshToken: string) {
-    const tokenRecord = await this.prisma.refreshToken.findUnique({
-      where: { token: refreshToken },
-      include: { user: true },
+    const now = new Date();
+    const tokenRecord = await this.prisma.refreshToken.findFirst({
+      // Rows created before hashing still hold the raw token.
+      where: { token: { in: [hashRefreshToken(refreshToken), refreshToken] } },
+      include: {
+        user: { select: { id: true, email: true, username: true } },
+      },
     });
 
-    if (!tokenRecord || tokenRecord.isRevoked) {
+    if (!tokenRecord) {
       throw new UnauthorizedException('Invalid refresh token');
     }
 
-    if (new Date() > tokenRecord.expiresAt) {
+    if (tokenRecord.isRevoked) {
+      const revokedAt = tokenRecord.revokedAt?.getTime() ?? 0;
+      if (now.getTime() - revokedAt > REFRESH_REUSE_GRACE_MS) {
+        await this.revokeAllRefreshTokens(tokenRecord.userId);
+      }
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    if (now > tokenRecord.expiresAt) {
       throw new UnauthorizedException('Refresh token expired');
     }
 
     const accessToken = this.generateAccessToken(tokenRecord.user);
+    if (this.configService.get<string>('REFRESH_TOKEN_ROTATION') === 'false') {
+      return { access_token: accessToken };
+    }
+
+    // Conditional update: of two concurrent refreshes, only one rotates.
+    const { count } = await this.prisma.refreshToken.updateMany({
+      where: { id: tokenRecord.id, isRevoked: false },
+      data: { isRevoked: true, revokedAt: now },
+    });
+    if (count === 0) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    const newRefreshToken = await this.generateRefreshToken(tokenRecord.userId);
+    // Housekeeping: expired rows are useless, even for reuse detection.
+    await this.prisma.refreshToken.deleteMany({
+      where: { userId: tokenRecord.userId, expiresAt: { lt: now } },
+    });
 
     return {
       access_token: accessToken,
+      refresh_token: newRefreshToken,
     };
   }
 
-  async revokeRefreshToken(token: string) {
+  private async revokeAllRefreshTokens(userId: number) {
     await this.prisma.refreshToken.updateMany({
-      where: { token },
-      data: { isRevoked: true },
+      where: { userId, isRevoked: false },
+      data: { isRevoked: true, revokedAt: new Date() },
+    });
+  }
+
+  /** Revokes one of the user's own refresh tokens (logout). */
+  async revokeRefreshToken(token: string, userId?: number) {
+    await this.prisma.refreshToken.updateMany({
+      where: {
+        token: { in: [hashRefreshToken(token), token] },
+        ...(userId !== undefined ? { userId } : {}),
+      },
+      data: { isRevoked: true, revokedAt: new Date() },
     });
   }
 
@@ -247,7 +320,9 @@ export class AuthService {
     const normalizedEmail =
       typeof updates.email === 'string' ? updates.email.trim() : undefined;
     const normalizedUsername =
-      typeof updates.username === 'string' ? updates.username.trim() : undefined;
+      typeof updates.username === 'string'
+        ? updates.username.trim()
+        : undefined;
 
     const payload: {
       email?: string;

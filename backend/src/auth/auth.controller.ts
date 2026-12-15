@@ -56,8 +56,11 @@ export class AuthController {
   @Post('logout')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('access-token')
-  async logout(@Body() body: RefreshTokenDto) {
-    await this.authService.revokeRefreshToken(body.refresh_token);
+  async logout(
+    @CurrentUser() user: ValidatedUser,
+    @Body() body: RefreshTokenDto,
+  ) {
+    await this.authService.revokeRefreshToken(body.refresh_token, user.userId);
     return { message: 'Logged out successfully' };
   }
 
