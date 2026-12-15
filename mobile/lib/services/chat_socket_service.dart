@@ -95,7 +95,11 @@ class ChatSocketService {
         final sender = map['sender'];
         final senderId = sender is Map ? sender['id'] : null;
         final currentUserId = user?['id'];
-        if (senderId != null && senderId.toString() != currentUserId?.toString()) {
+        // `silent` : l'utilisateur a coupé les notifications de groupe.
+        final silent = map['silent'] == true;
+        if (!silent &&
+            senderId != null &&
+            senderId.toString() != currentUserId?.toString()) {
           final senderName = sender is Map
               ? sender['username']?.toString() ?? 'Nouveau message'
               : 'Nouveau message';
