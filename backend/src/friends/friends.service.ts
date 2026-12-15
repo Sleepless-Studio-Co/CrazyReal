@@ -9,6 +9,14 @@ import { PrismaService } from '../prisma/prisma.service';
 import { NotificationGateway } from '../bootstrap/notification.gateway';
 import { PushService } from '../bootstrap/push.service';
 
+// Only what another user may see: never email, role, ban or verification data.
+const PUBLIC_USER_SELECT = {
+  id: true,
+  username: true,
+  avatarUrl: true,
+  avatarKey: true,
+} as const;
+
 @Injectable()
 export class FriendsService {
   constructor(
@@ -18,11 +26,17 @@ export class FriendsService {
   ) {}
 
   // 1. Envoyer une demande d'ami via le pseudo
+  private findUserByUsername(username: string) {
+    // Pseudos uniques sans tenir compte de la casse : « Bob » trouve « bob ».
+    return this.prisma.user.findFirst({
+      where: { username: { equals: username.trim(), mode: 'insensitive' } },
+      select: { id: true, isPrivate: true },
+    });
+  }
+
   async sendFriendRequest(currentUserId: number, targetUsername: string) {
     // Étape A : Trouver l'utilisateur cible par son pseudo
-    const targetUser = await this.prisma.user.findUnique({
-      where: { username: targetUsername },
-    });
+    const targetUser = await this.findUserByUsername(targetUsername);
 
     if (!targetUser) {
       throw new NotFoundException('Utilisateur introuvable avec ce pseudo.');
@@ -77,7 +91,7 @@ export class FriendsService {
       await this.pushService?.sendToUsers(
         [friendId],
         "Demande d'ami",
-        `${friendship.requester.username} vous a envoyé une demande d\'ami`,
+        `${friendship.requester.username} vous a envoyé une demande d'ami`,
         'friend_requests',
         { event: 'friendRequestReceived', channelId: 'friend_requests' },
         'notifyFriendRequests',
@@ -124,9 +138,7 @@ export class FriendsService {
   }
 
   async blockUser(currentUserId: number, targetUsername: string) {
-    const targetUser = await this.prisma.user.findUnique({
-      where: { username: targetUsername },
-    });
+    const targetUser = await this.findUserByUsername(targetUsername);
 
     if (!targetUser) {
       throw new NotFoundException('Utilisateur introuvable avec ce pseudo.');
@@ -192,14 +204,7 @@ export class FriendsService {
     const blocked = await this.prisma.friendship.findMany({
       where: { userId, status: 'BLOCKED' },
       include: {
-        receiver: {
-          select: {
-            id: true,
-            username: true,
-            avatarUrl: true,
-            avatarKey: true,
-          },
-        },
+        receiver: { select: PUBLIC_USER_SELECT },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -227,16 +232,14 @@ export class FriendsService {
         OR: [{ userId: userId }, { friendId: userId }],
       },
       include: {
-        requester: true,
-        receiver: true,
+        requester: { select: PUBLIC_USER_SELECT },
+        receiver: { select: PUBLIC_USER_SELECT },
       },
     });
 
-    return friendships.map((f) => {
-      const friend = f.userId === userId ? f.receiver : f.requester;
-      const { password, ...friendData } = friend;
-      return friendData;
-    });
+    return friendships.map((f) =>
+      f.userId === userId ? f.receiver : f.requester,
+    );
   }
 
   async getPendingRequests(userId: number) {
@@ -246,17 +249,28 @@ export class FriendsService {
         status: 'PENDING',
       },
       include: {
-        requester: true,
+        requester: { select: PUBLIC_USER_SELECT },
       },
     });
 
-    return requests.map((req) => {
-      const { password, ...requesterData } = req.requester;
-      return {
-        requestId: req.id,
-        requester: requesterData,
-        createdAt: req.createdAt,
-      };
+    return requests.map((req) => ({
+      requestId: req.id,
+      requester: req.requester,
+      createdAt: req.createdAt,
+    }));
+  }
+
+  async getSentRequests(userId: number) {
+    const requests = await this.prisma.friendship.findMany({
+      where: { userId, status: 'PENDING' },
+      include: { receiver: { select: PUBLIC_USER_SELECT } },
+      orderBy: { createdAt: 'desc' },
     });
+
+    return requests.map((req) => ({
+      requestId: req.id,
+      receiver: req.receiver,
+      createdAt: req.createdAt,
+    }));
   }
 }
