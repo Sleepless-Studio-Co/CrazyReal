@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'auth_service.dart';
 import 'login_page.dart';
 import '../l10n/app_localizations.dart';
+import '../utils/account_rules.dart';
 
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key, this.onAuthSuccess});
@@ -90,8 +91,11 @@ class _RegisterPageState extends State<RegisterPage> {
                     if (value == null || value.isEmpty) {
                       return AppLocalizations.of(context)!.pleaseEnterUsername;
                     }
-                    if (value.length < 3) {
+                    if (value.trim().length < 3) {
                       return AppLocalizations.of(context)!.usernameTooShort;
+                    }
+                    if (!usernamePattern.hasMatch(value.trim())) {
+                      return AppLocalizations.of(context)!.usernameInvalid;
                     }
                     return null;
                   },
@@ -126,8 +130,11 @@ class _RegisterPageState extends State<RegisterPage> {
                     if (value == null || value.isEmpty) {
                       return AppLocalizations.of(context)!.pleaseEnterPassword;
                     }
-                    if (value.length < 6) {
+                    if (value.length < passwordMinLength) {
                       return AppLocalizations.of(context)!.passwordTooShort;
+                    }
+                    if (value.length > passwordMaxLength) {
+                      return AppLocalizations.of(context)!.passwordTooLong;
                     }
                     return null;
                   },

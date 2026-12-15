@@ -21,7 +21,7 @@ describe('AdminService (traductions)', () => {
     challenge: { findUnique: jest.Mock; create: jest.Mock; update: jest.Mock };
     user: { findMany: jest.Mock };
   };
-  let gateway: { sendToUsers: jest.Mock };
+  let gateway: { sendToUsers: jest.Mock; notifyChallengeCreated: jest.Mock };
   let translation: { buildTranslations: jest.Mock; translateOne: jest.Mock };
   let service: AdminService;
 
@@ -34,7 +34,7 @@ describe('AdminService (traductions)', () => {
       },
       user: { findMany: jest.fn().mockResolvedValue([{ id: 7 }]) },
     };
-    gateway = { sendToUsers: jest.fn() };
+    gateway = { sendToUsers: jest.fn(), notifyChallengeCreated: jest.fn() };
     translation = {
       buildTranslations: jest.fn().mockResolvedValue({ en: { title: 'T', description: '' } }),
       translateOne: jest.fn().mockResolvedValue({ title: 'Auto', description: 'auto' }),
@@ -54,13 +54,11 @@ describe('AdminService (traductions)', () => {
       expect(prisma.challenge.create.mock.calls[0][0].data.translations).toEqual({
         en: { title: 'T', description: '' },
       });
-      expect(gateway.sendToUsers).toHaveBeenCalledWith(
-        [7],
-        'challengeCreated',
+      expect(gateway.notifyChallengeCreated).toHaveBeenCalledWith(
         expect.objectContaining({
-          challengeTranslations: { en: { title: 'T', description: '' } },
+          translations: { en: { title: 'T', description: '' } },
         }),
-        'notifyNewChallenges',
+        [7],
       );
     });
 

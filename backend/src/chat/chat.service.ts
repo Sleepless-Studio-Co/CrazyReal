@@ -12,6 +12,7 @@ import {
 } from '../posts/post.utils';
 import { NotificationGateway } from '../bootstrap/notification.gateway';
 import { PushService } from '../bootstrap/push.service';
+import { deleteUploadedFiles } from '../media/media-files';
 
 const MAX_GROUP_MEMBERS = 50;
 
@@ -29,6 +30,14 @@ export class ChatService {
       select: { conversationId: true },
     });
     return participations.map((p) => p.conversationId);
+  }
+
+  async getParticipantIds(conversationId: number): Promise<number[]> {
+    const participants = await this.prisma.participant.findMany({
+      where: { conversationId },
+      select: { userId: true },
+    });
+    return participants.map((p) => p.userId);
   }
 
   async isParticipant(
@@ -161,9 +170,8 @@ export class ChatService {
           },
         },
       },
-      orderBy: {
-        createdAt: 'desc',
-      },
+      // Dernière activité d'abord (et non date de création du groupe).
+      orderBy: [{ lastMessageAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
       skip: (page - 1) * limit,
       take: limit,
     });
@@ -501,10 +509,15 @@ export class ChatService {
 
     // Post -> Challenge n'a pas de cascade : on retire les publications du défi
     // avec lui (les upvotes suivent par cascade).
+    const posts = await this.prisma.post.findMany({
+      where: { challengeId },
+      select: { photoUrl: true },
+    });
     await this.prisma.$transaction(async (tx) => {
       await tx.post.deleteMany({ where: { challengeId } });
       await tx.challenge.delete({ where: { id: challengeId } });
     });
+    await deleteUploadedFiles(posts.map((post) => post.photoUrl));
 
     return { success: true };
   }
@@ -559,7 +572,8 @@ export class ChatService {
       throw new ForbiddenException('Tu ne peux plus écrire à cet utilisateur.');
     }
 
-    const message = await this.prisma.message.create({
+    const [message] = await this.prisma.$transaction([
+      this.prisma.message.create({
       data: {
         content: content,
         senderId: senderId,
@@ -575,7 +589,12 @@ export class ChatService {
           },
         },
       },
-    });
+      }),
+      this.prisma.conversation.update({
+        where: { id: conversationId },
+        data: { lastMessageAt: new Date() },
+      }),
+    ]);
 
     const recipientIds = (
       await this.prisma.participant.findMany({

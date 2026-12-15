@@ -1,0 +1,63 @@
+# Production. Rien n'est publié sur Internet à part Caddy (80/443), qui sert
+# l'API en HTTPS (certificat Let's Encrypt automatique).
+#
+#   1. backend/.env : NODE_ENV=production, JWT_SECRET (openssl rand -base64 32),
+#      POSTGRES_PASSWORD, API_DOMAIN, MAIL_FROM sur un domaine vérifié...
+#   2. Base créée autrefois par `prisma db push` : la « baseliner » une fois
+#      avant le premier démarrage (voir README.md, « Mise en production »).
+#   3. docker compose -f docker-compose.prod.yml up -d --build
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.prod
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      # Caddy est le seul proxy devant l'API : le throttler voit l'IP du client.
+      TRUST_PROXY: "1"
+      UPLOADS_DIR: /app/uploads
+      NODE_OPTIONS: --dns-result-order=ipv4first
+      DATABASE_URL: postgresql://crazyuser:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}@db:5432/crazydb?schema=public
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    # Pas de `ports` : seul Caddy parle à l'API.
+
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: crazyuser
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}
+      POSTGRES_DB: crazydb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crazyuser -d crazydb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    # Pas de `ports` non plus. Accès ponctuel : docker compose exec db psql -U crazyuser crazydb
+
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?API_DOMAIN manquant dans .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  uploads:
+  caddy_data:

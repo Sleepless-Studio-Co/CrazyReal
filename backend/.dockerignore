@@ -1,0 +1,9 @@
+# Never bake host dependencies, build output, user media or secrets into an image.
+node_modules
+dist
+coverage
+uploads
+.env
+.env.*
+!.env.example
+*.log

@@ -1,59 +1,30 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { NestExpressApplication } from '@nestjs/platform-express';
-import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
-import { ValidationPipe } from '@nestjs/common';
-import { join } from 'path';
+import { Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { AdminBootstrapService } from './bootstrap/admin-bootstrap.service';
+import { configureApp } from './app.setup';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
-
-  app.enableCors({
-    origin: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-  });
-
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      transform: true,
-      forbidNonWhitelisted: true,
-    }),
-  );
-
-  const config = new DocumentBuilder()
-    .setTitle('CrazyReal API')
-    .setDescription('The CrazyReal API documentation')
-    .setVersion('1.0')
-    .addTag('crazyreal')
-    .addBearerAuth(
-      {
-        type: 'http',
-        scheme: 'bearer',
-        bearerFormat: 'JWT',
-        in: 'header',
-      },
-      'access-token',
-    )
-    .build();
-  const documentFactory = () => SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api', app, documentFactory);
-
-  app.useStaticAssets(join(__dirname, '..', 'uploads'), {
-    prefix: '/uploads/',
-  });
+  const config = app.get(ConfigService);
+  const logger = new Logger('Bootstrap');
+  configureApp(app);
 
   const adminBootstrapService = app.get(AdminBootstrapService);
 
   try {
     await adminBootstrapService.createDefaultUser();
-  } catch (error) {
-    console.warn('Admin bootstrap failed on startup.');
+  } catch {
+    logger.warn('Admin bootstrap failed on startup.');
   }
 
-  await app.listen(3000, '0.0.0.0');
-  console.log('🚀 API démarrée sur http://0.0.0.0:3000');
+  app.enableShutdownHooks();
+
+  const port = Number(config.get<string>('API_PORT') ?? 3000);
+  const host = config.get<string>('API_HOST') ?? '0.0.0.0';
+  await app.listen(port, host);
+  logger.log(`API démarrée sur http://${host}:${port}`);
 }
-bootstrap();
+void bootstrap();

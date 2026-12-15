@@ -1,6 +1,6 @@
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { AuthService } from './auth.service';
+import { AuthService, hashRefreshToken } from './auth.service';
 import { UsersService } from '../users/users.service';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
@@ -34,7 +34,9 @@ describe('AuthService', () => {
     refreshToken: {
       create: jest.fn(),
       findUnique: jest.fn(),
+      findFirst: jest.fn(),
       updateMany: jest.fn(),
+      deleteMany: jest.fn(),
     },
   };
 
@@ -104,7 +106,11 @@ describe('AuthService', () => {
         isPrivate: false,
       });
 
-      const result = await service.register('john@example.com', 'StrongPassword123!', 'john');
+      const result = await service.register(
+        'john@example.com',
+        'StrongPassword123!',
+        'john',
+      );
 
       expect(result).toEqual({
         access_token: 'access-token',
@@ -137,7 +143,9 @@ describe('AuthService', () => {
 
     it('should throw ConflictException when email is already used', async () => {
       // UsersService.create is the single source of truth for the P2002 → 409 mapping.
-      usersServiceMock.create.mockRejectedValue(new ConflictException('mail already in use'));
+      usersServiceMock.create.mockRejectedValue(
+        new ConflictException('mail already in use'),
+      );
 
       await expect(
         service.register('john@example.com', 'StrongPassword123!', 'john'),
@@ -159,7 +167,10 @@ describe('AuthService', () => {
         isPrivate: false,
       });
 
-      const result = await service.login('jane@example.com', 'StrongPassword123!');
+      const result = await service.login(
+        'jane@example.com',
+        'StrongPassword123!',
+      );
 
       expect(result).toEqual({
         access_token: 'access-token',
@@ -187,9 +198,9 @@ describe('AuthService', () => {
         password: hashedPassword,
       });
 
-      await expect(service.login('jane@example.com', 'wrong-password')).rejects.toThrow(
-        UnauthorizedException,
-      );
+      await expect(
+        service.login('jane@example.com', 'wrong-password'),
+      ).rejects.toThrow(UnauthorizedException);
     });
 
     it('includes the privacy setting in the current profile', async () => {
@@ -202,10 +213,12 @@ describe('AuthService', () => {
         createdAt: new Date('2026-01-01'),
       });
 
-      await expect(service.getMe(3)).resolves.toEqual(expect.objectContaining({
-        id: 3,
-        isPrivate: true,
-      }));
+      await expect(service.getMe(3)).resolves.toEqual(
+        expect.objectContaining({
+          id: 3,
+          isPrivate: true,
+        }),
+      );
     });
   });
 
@@ -321,6 +334,105 @@ describe('AuthService', () => {
         UnauthorizedException,
       );
       expect(usersServiceMock.findByGoogleId).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('refresh tokens', () => {
+    const user = { id: 1, email: 'a@b.fr', username: 'alice' };
+    const record = (fields: Record<string, unknown> = {}) => ({
+      id: 5,
+      userId: 1,
+      user,
+      isRevoked: false,
+      revokedAt: null,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      ...fields,
+    });
+
+    it('stores only the SHA-256 of the token handed to the client', async () => {
+      usersServiceMock.create.mockResolvedValue({ ...user, isPrivate: false });
+      const { refresh_token } = await service.register(
+        'a@b.fr',
+        'password123',
+        'alice',
+      );
+
+      const stored =
+        prismaServiceMock.refreshToken.create.mock.calls[0][0].data.token;
+      expect(stored).not.toBe(refresh_token);
+      expect(stored).toBe(hashRefreshToken(refresh_token));
+    });
+
+    it('rotates: revokes the presented token and returns a new one', async () => {
+      prismaServiceMock.refreshToken.findFirst.mockResolvedValue(record());
+      prismaServiceMock.refreshToken.updateMany.mockResolvedValue({ count: 1 });
+
+      const result = await service.refresh('raw-token');
+
+      expect(prismaServiceMock.refreshToken.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            token: { in: [hashRefreshToken('raw-token'), 'raw-token'] },
+          },
+        }),
+      );
+      expect(prismaServiceMock.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { id: 5, isRevoked: false },
+        data: { isRevoked: true, revokedAt: expect.any(Date) },
+      });
+      expect(result).toEqual({
+        access_token: 'access-token',
+        refresh_token: expect.any(String),
+      });
+      expect(result.refresh_token).not.toBe('raw-token');
+    });
+
+    it('revokes every session when an old rotated token is replayed', async () => {
+      prismaServiceMock.refreshToken.findFirst.mockResolvedValue(
+        record({
+          isRevoked: true,
+          revokedAt: new Date(Date.now() - 10 * 60_000),
+        }),
+      );
+
+      await expect(service.refresh('stolen')).rejects.toThrow(
+        'Invalid refresh token',
+      );
+      expect(prismaServiceMock.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { userId: 1, isRevoked: false },
+        data: { isRevoked: true, revokedAt: expect.any(Date) },
+      });
+    });
+
+    it('does not punish two refreshes racing within the grace period', async () => {
+      prismaServiceMock.refreshToken.findFirst.mockResolvedValue(
+        record({ isRevoked: true, revokedAt: new Date(Date.now() - 5_000) }),
+      );
+
+      await expect(service.refresh('raced')).rejects.toThrow(
+        'Invalid refresh token',
+      );
+      expect(prismaServiceMock.refreshToken.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('can keep the old non-rotating behaviour (REFRESH_TOKEN_ROTATION=false)', async () => {
+      configServiceMock.get.mockImplementation((key: string) =>
+        key === 'REFRESH_TOKEN_ROTATION' ? 'false' : undefined,
+      );
+      prismaServiceMock.refreshToken.findFirst.mockResolvedValue(record());
+
+      await expect(service.refresh('raw')).resolves.toEqual({
+        access_token: 'access-token',
+      });
+      expect(prismaServiceMock.refreshToken.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('logout only revokes a token belonging to the caller', async () => {
+      await service.revokeRefreshToken('raw', 1);
+      expect(prismaServiceMock.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { token: { in: [hashRefreshToken('raw'), 'raw'] }, userId: 1 },
+        data: { isRevoked: true, revokedAt: expect.any(Date) },
+      });
     });
   });
 });

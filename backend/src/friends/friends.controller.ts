@@ -1,4 +1,13 @@
-import { Controller, Post, Patch, Get, Delete, Param, UseGuards, ParseIntPipe } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Patch,
+  Get,
+  Delete,
+  Param,
+  UseGuards,
+  ParseIntPipe,
+} from '@nestjs/common';
 import { FriendsService } from './friends.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -49,6 +58,20 @@ export class FriendsController {
   @Get('requests')
   getPendingRequests(@CurrentUser() user: ValidatedUser) {
     return this.friendsService.getPendingRequests(user.userId);
+  }
+
+  @Get('sent')
+  getSentRequests(@CurrentUser() user: ValidatedUser) {
+    return this.friendsService.getSentRequests(user.userId);
+  }
+
+  // Retirer un ami ou annuler une demande (envoyée ou reçue).
+  @Delete(':userId')
+  removeRelation(
+    @CurrentUser() user: ValidatedUser,
+    @Param('userId', ParseIntPipe) otherUserId: number,
+  ) {
+    return this.friendsService.removeRelation(user.userId, otherUserId);
   }
 
   @Get('blocked')

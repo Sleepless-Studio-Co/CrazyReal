@@ -6,6 +6,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { Test, TestingModule } from '@nestjs/testing';
 import { UsersService } from './users.service';
+import { visiblePostWhere } from '../posts/post-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { StreakService } from '../streak/streak.service';
 
@@ -24,6 +25,7 @@ describe('UsersService', () => {
     friendship: {
       count: jest.Mock;
       findFirst: jest.Mock;
+      findMany: jest.Mock;
     };
     post: {
       findMany: jest.Mock;
@@ -89,6 +91,8 @@ describe('UsersService', () => {
       friendship: {
         count: jest.fn().mockResolvedValue(0),
         findFirst: jest.fn().mockResolvedValue(null),
+        // Viewer relations for the post visibility rule.
+        findMany: jest.fn().mockResolvedValue([]),
       },
       post: {
         findMany: jest.fn().mockResolvedValue([rawPost]),
@@ -391,7 +395,7 @@ describe('UsersService', () => {
       });
     });
 
-    it('excludes group-challenge posts, newest first', async () => {
+    it('excludes group-challenge and moderated posts, newest first', async () => {
       prismaService.user.findUnique.mockResolvedValue(bob);
       mockFriendship({ isFriend: true, friendCount: 1 });
 
@@ -399,8 +403,10 @@ describe('UsersService', () => {
 
       const query = prismaService.post.findMany.mock.calls[0][0];
       expect(query.where).toEqual({
-        userId: 2,
-        challenge: { conversationId: null },
+        AND: [
+          visiblePostWhere(1, { friendIds: [], blockedIds: [] }),
+          { userId: 2, challenge: { conversationId: null } },
+        ],
       });
       expect(query.orderBy).toEqual({ createdAt: 'desc' });
     });

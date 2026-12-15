@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:socket_io_client/socket_io_client.dart' as IO;
 
+import 'auth/auth_service.dart';
 import 'l10n/app_localizations.dart';
 import 'models/feed_post.dart';
 import 'services/api_exception.dart';
 import 'services/feed_service.dart';
+import 'services/socket_auth.dart';
 import 'top_posts_page.dart';
 import 'utils/challenge_locale.dart';
 import 'utils/media_url.dart';
@@ -31,6 +33,7 @@ class HomePage extends StatefulWidget {
 
 class HomePageState extends State<HomePage> {
   final FeedService _feedService = FeedService();
+  final AuthService _authService = AuthService();
 
   List<FeedPost> _posts = [];
   bool _isLoading = true;
@@ -45,6 +48,7 @@ class HomePageState extends State<HomePage> {
   bool _isActive = true;
 
   IO.Socket? _socket;
+  ServerDisconnectReconnector? _socketReconnector;
   Timer? _pollTimer;
   bool _isSubmittingIdea = false;
 
@@ -63,7 +67,7 @@ class HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _pollTimer?.cancel();
-    _socket?.disconnect();
+    _socketReconnector?.cancel();
     _socket?.dispose();
     super.dispose();
   }
@@ -301,16 +305,21 @@ class HomePageState extends State<HomePage> {
   }
 
   void _initSocket() {
-    _socket = IO.io(
+    // Le serveur n'envoie à chaque socket que les posts que son utilisateur
+    // a le droit de voir : il lui faut donc le token.
+    final socket = IO.io(
       '$apiBaseUrl/feed',
-      IO.OptionBuilder()
-          .setTransports(['websocket'])
+      authenticatedSocketOptions(_authService)
+          .enableReconnection()
           .disableAutoConnect()
           .build(),
     );
+    _socket = socket;
+    _socketReconnector =
+        ServerDisconnectReconnector(socket, _authService, 'feed-socket');
 
-    _socket!.connect();
-    _socket!.on('newPost', _handleNewPost);
+    socket.on('newPost', _handleNewPost);
+    socket.connect();
   }
 
   void _handleNewPost(dynamic data) {

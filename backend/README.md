@@ -76,18 +76,70 @@ $ npm run test:e2e
 $ npm run test:cov
 ```
 
-## Deployment
+## Mise en production
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+Le `docker-compose.yml` sert au développement. Sur le serveur, on utilise `docker-compose.prod.yml` : l'API tourne en mode production (image `Dockerfile.prod`, utilisateur `node`), la base et l'API ne sont pas publiées, et Caddy sert l'API en HTTPS avec un certificat Let's Encrypt.
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+### Variables à mettre dans `backend/.env`
+
+| Variable | Valeur |
+| --- | --- |
+| `NODE_ENV` | `production` (coupe Swagger, sauf si `SWAGGER_ENABLED=true`) |
+| `JWT_SECRET` | `openssl rand -base64 32`, jamais la valeur de `.env.example`. La changer déconnecte tout le monde. |
+| `POSTGRES_PASSWORD` | mot de passe de la base |
+| `API_DOMAIN` | domaine de l'API, ex. `api.crazyreal.fr` (le DNS doit pointer sur le serveur) |
+| `MAIL_FROM` | adresse d'un domaine vérifié dans Resend. Avec `onboarding@resend.dev`, seuls les mails vers le compte Resend partent. |
+| `CORS_ORIGINS` | origines web autorisées (site admin), séparées par des virgules |
+
+`TRUST_PROXY=1` et `UPLOADS_DIR` sont déjà réglés par le compose de prod.
+
+Si la base existe déjà, changer `POSTGRES_PASSWORD` ne suffit pas (Postgres ne lit cette variable qu'à la création du volume) :
 
 ```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+docker compose exec db psql -U crazyuser crazydb -c "ALTER USER crazyuser WITH PASSWORD 'nouveau-mot-de-passe';"
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+### Passer de `db push` aux migrations (une seule fois)
+
+La base de prod a été créée par `prisma db push`, donc Prisma ne sait pas quelles migrations y sont déjà. Avant le premier démarrage avec `docker-compose.prod.yml` :
+
+```bash
+# 1. Sauvegarde
+docker compose exec db pg_dump -U crazyuser crazydb > backup-$(date +%F).sql
+
+# 2. Écart entre la base et le schéma du repo
+DATABASE_URL=postgresql://crazyuser:<mdp>@localhost:5432/crazydb \
+  npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --script
+```
+
+Si le diff ne contient que les changements de `20261215120000_audit_followup` (colonnes `lastMessageAt`, `revokedAt` et des index), marquer toutes les autres migrations comme appliquées :
+
+```bash
+for m in $(ls prisma/migrations | grep -v -e migration_lock -e 20261215120000_audit_followup); do
+  npx prisma migrate resolve --applied "$m"
+done
+```
+
+Si le diff est vide (la base a déjà reçu ces changements via `db push`), marquer aussi `20261215120000_audit_followup`. Dans tous les autres cas, s'arrêter et regarder le diff avant d'aller plus loin. Ensuite, `prisma migrate deploy` (lancé au démarrage du conteneur) applique les migrations suivantes.
+
+### Démarrer
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+nc -zv <ip-du-serveur> 5432   # doit échouer : la base n'est pas joignable depuis Internet
+```
+
+Pensez à une sauvegarde quotidienne copiée hors du serveur (`pg_dump` en cron) et à sauvegarder aussi le volume `uploads`.
+
+### Tests e2e sur une vraie base
+
+`test/security.e2e-spec.ts` rejoue les scénarios de l'audit (fuites de posts privés, sockets, partage, tokens...). Il vide la base : utilisez une base jetable dont le nom finit par `_e2e` ou `_test`.
+
+```bash
+docker run --rm -d --name crazyreal-e2e -e POSTGRES_USER=u -e POSTGRES_PASSWORD=p -e POSTGRES_DB=crazyreal_e2e -p 55432:5432 postgres:15-alpine
+DATABASE_URL=postgresql://u:p@localhost:55432/crazyreal_e2e npx prisma migrate deploy
+E2E_DATABASE_URL=postgresql://u:p@localhost:55432/crazyreal_e2e npm run test:e2e
+```
 
 ## Resources
 

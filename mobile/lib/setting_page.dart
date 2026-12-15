@@ -339,7 +339,8 @@ class _SettingPageState extends State<SettingPage> {
               title: l10n.notificationFriendRequests,
               value: _notifyFriendRequests,
               loading: _isNotificationsSaving,
-              onChanged: (value) => _toggleNotification('friendRequests', value),
+              onChanged: (value) =>
+                  _toggleNotification('friendRequests', value),
             ),
             _SwitchTile(
               icon: Icons.emoji_events_outlined,
@@ -528,7 +529,14 @@ class _SettingCard extends StatelessWidget {
           ),
         ],
       ),
-      child: Column(children: children),
+      // The tiles paint their tap ripple on the nearest Material: without
+      // this one it would be drawn under the card colour, so invisible.
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: Column(children: children),
+      ),
     );
   }
 }

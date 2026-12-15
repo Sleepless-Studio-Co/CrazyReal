@@ -7,29 +7,52 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { mkdtempSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { visiblePostWhere } from './posts/post-visibility';
+
+// A real file with JPEG magic bytes: uploads are checked by content.
+const tmp = mkdtempSync(join(tmpdir(), 'crazyreal-upload-'));
+function jpegFile(name = 'test-image.jpg'): Express.Multer.File {
+  const path = join(tmp, name);
+  writeFileSync(path, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]));
+  return {
+    filename: name,
+    originalname: 'test.jpg',
+    mimetype: 'image/jpeg',
+    path,
+  } as Express.Multer.File;
+}
+const author = {
+  id: 123,
+  username: 'test-user',
+  avatarUrl: null,
+  avatarKey: null,
+  isPrivate: false,
+};
 
 describe('AppController', () => {
   let appController: AppController;
   let prismaService: {
     challenge: {
-      findMany: jest.Mock<any>;
-      findUnique: jest.Mock<any>;
+      findMany: jest.Mock;
+      findUnique: jest.Mock;
     };
     participant: {
-      findUnique: jest.Mock<any>;
+      findUnique: jest.Mock;
     };
     post: {
-      create: jest.Mock<any>;
-      findFirst: jest.Mock<any>;
-      findMany: jest.Mock<any>;
+      create: jest.Mock;
+      findFirst: jest.Mock;
+      findMany: jest.Mock;
     };
     friendship: {
-      findMany: jest.Mock<any>;
+      findMany: jest.Mock;
     };
   };
   let feedGateway: {
-    broadcastNewPost: jest.Mock<any>;
+    broadcastNewPost: jest.Mock;
   };
 
   beforeEach(async () => {
@@ -51,7 +74,7 @@ describe('AppController', () => {
       },
     };
     feedGateway = {
-      broadcastNewPost: jest.fn(),
+      broadcastNewPost: jest.fn().mockResolvedValue(undefined),
     };
 
     const app: TestingModule = await Test.createTestingModule({
@@ -156,10 +179,7 @@ describe('AppController', () => {
         type: 'WEEKLY_A',
         isActive: true,
       };
-      const file = {
-        filename: 'test-image.jpg',
-        originalname: 'test.jpg',
-      } as Express.Multer.File;
+      const file = jpegFile();
       const user = {
         userId: 123,
         email: 'user@example.com',
@@ -172,6 +192,7 @@ describe('AppController', () => {
         photoUrl: 'http://localhost:3000/uploads/test-image.jpg',
         challengeId: 42,
         userId: 123,
+        user: author,
       });
       prismaService.post.findFirst.mockResolvedValue(null);
 
@@ -185,14 +206,37 @@ describe('AppController', () => {
           }),
         }),
       );
+      // Realtime delivery is audience-aware: it needs the author's privacy.
+      expect(feedGateway.broadcastNewPost).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 1, user: expect.not.objectContaining({ isPrivate: false }) }),
+        { id: 123, isPrivate: false },
+      );
+    });
+
+    it('rejects a file whose content is not an image (415)', async () => {
+      const now = new Date();
+      prismaService.challenge.findMany.mockResolvedValue([
+        { id: 42, date: new Date(now.getTime() - 3600 * 1000), type: 'WEEKLY_A', isActive: true },
+      ]);
+      prismaService.post.findFirst.mockResolvedValue(null);
+      const path = join(tmp, 'evil.jpg');
+      writeFileSync(path, '<html><script>alert(1)</script></html>');
+      const file = {
+        filename: 'evil.jpg',
+        originalname: 'evil.jpg',
+        mimetype: 'image/jpeg',
+        path,
+      } as Express.Multer.File;
+
+      await expect(
+        appController.uploadPhoto(file, { userId: 123, email: 'e', username: 'u' }),
+      ).rejects.toMatchObject({ status: 415 });
+      expect(prismaService.post.create).not.toHaveBeenCalled();
     });
 
     it('should post to an explicit group challenge when the user is a member', async () => {
       const now = new Date();
-      const file = {
-        filename: 'test-image.jpg',
-        originalname: 'test.jpg',
-      } as Express.Multer.File;
+      const file = jpegFile('group.jpg');
       const user = {
         userId: 123,
         email: 'user@example.com',
@@ -213,6 +257,7 @@ describe('AppController', () => {
         photoUrl: '/uploads/test-image.jpg',
         challengeId: 77,
         userId: 123,
+        user: author,
       });
 
       await appController.uploadPhoto(file, user, '77');
@@ -235,7 +280,7 @@ describe('AppController', () => {
         type: 'WEEKLY_A',
         isActive: true,
       };
-      const file = { filename: 'test.jpg', originalname: 'test.jpg' } as Express.Multer.File;
+      const file = jpegFile('dup.jpg');
       const user = { userId: 123, email: 'user@example.com', username: 'test-user' };
 
       prismaService.challenge.findMany.mockResolvedValue([challenge]);
@@ -248,7 +293,7 @@ describe('AppController', () => {
     });
 
     it('should throw BadRequestException when no active challenge exists', async () => {
-      const file = { filename: 'test.jpg' } as Express.Multer.File;
+      const file = jpegFile('none.jpg');
       const user = {
         userId: 123,
         email: 'user@example.com',
@@ -264,7 +309,7 @@ describe('AppController', () => {
   });
 
   describe('getPosts', () => {
-    it('uses public, accepted-friend, and own authors in the feed filter', async () => {
+    it('applies the shared post visibility rule to the feed', async () => {
       prismaService.challenge.findMany.mockResolvedValue([]);
       prismaService.friendship.findMany.mockResolvedValue([
         { userId: 10, friendId: 20, status: 'ACCEPTED' },
@@ -278,12 +323,9 @@ describe('AppController', () => {
         username: 'user',
       });
 
-      expect(prismaService.post.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            OR: [{ userId: { in: [20, 10] } }, { user: { isPrivate: false } }],
-          }),
-        }),
+      const query = prismaService.post.findMany.mock.calls[0][0] as any;
+      expect(query.where.AND[0]).toEqual(
+        visiblePostWhere(10, { friendIds: [20], blockedIds: [] }),
       );
     });
   });
@@ -310,13 +352,12 @@ describe('AppController', () => {
         where: expect.objectContaining({ conversationId: null }),
       });
       const query = prismaService.post.findMany.mock.calls[0][0] as any;
-      expect(query.where.challengeId).toEqual({ in: [1] });
-      expect(query.where.OR).toEqual([
-        { userId: { in: [20, 10] } },
-        { user: { isPrivate: false } },
-      ]);
-      expect(query.where.upVotes).toEqual({ some: {} });
-      expect(query.where.createdAt).toBeUndefined();
+      expect(query.where.AND[0]).toEqual(
+        visiblePostWhere(10, { friendIds: [20], blockedIds: [] }),
+      );
+      expect(query.where.AND[1].challengeId).toEqual({ in: [1] });
+      expect(query.where.AND[1].upVotes).toEqual({ some: {} });
+      expect(query.where.AND[1].createdAt).toBeUndefined();
       expect(query.orderBy[0]).toEqual({ upVotes: { _count: 'desc' } });
     });
 
@@ -329,7 +370,7 @@ describe('AppController', () => {
       await appController.getTopPosts(user, 'week');
 
       const query = prismaService.post.findMany.mock.calls[0][0] as any;
-      const since = query.where.createdAt.gte.getTime();
+      const since = query.where.AND[1].createdAt.gte.getTime();
       expect(before - since).toBeGreaterThanOrEqual(7 * 24 * 3600 * 1000 - 1000);
       expect(before - since).toBeLessThanOrEqual(7 * 24 * 3600 * 1000 + 1000);
     });

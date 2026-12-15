@@ -20,6 +20,21 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import type { ValidatedUser } from '../auth/interfaces/auth-user.interface';
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/**
+ * A reaction is exactly one emoji (a single grapheme, so flags, skin tones and
+ * ZWJ sequences count as one). Free text used to be accepted and shown under
+ * posts without moderation.
+ */
+export function isSingleEmoji(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 32) {
+    return false;
+  }
+  if ([...graphemes.segment(value)].length !== 1) return false;
+  return /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u.test(value);
+}
+
 @ApiTags('Posts')
 @ApiBearerAuth('access-token')
 @UseGuards(JwtAuthGuard)
@@ -54,7 +69,7 @@ export class UpVotesController {
     @Param('id', ParseIntPipe) postId: number,
     @Body('emoji') emoji: string,
   ) {
-    if (!emoji || emoji.length > 255) {
+    if (!isSingleEmoji(emoji)) {
       throw new BadRequestException('Emoji invalide.');
     }
     return this.upVotesService.addReaction(user.userId, postId, emoji);
@@ -67,6 +82,7 @@ export class UpVotesController {
     @Param('id', ParseIntPipe) postId: number,
     @Query('emoji') emoji: string,
   ) {
+    // Lenient on purpose: old free-text reactions must stay removable.
     if (!emoji || emoji.length > 255) {
       throw new BadRequestException('Emoji invalide.');
     }

@@ -6,12 +6,14 @@ import {
   ConflictException,
   ForbiddenException,
   Get,
+  HttpException,
   NotFoundException,
   Param,
   ParseIntPipe,
   Post,
   Query,
   UploadedFile,
+  UnsupportedMediaTypeException,
   UseInterceptors,
   UseGuards,
 } from '@nestjs/common';
@@ -28,7 +30,7 @@ import {
 import { PrismaService } from './prisma/prisma.service';
 import { diskStorage } from 'multer';
 import { extname } from 'path';
-import { readdirSync, promises as fs } from 'fs';
+import { promises as fs } from 'fs';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { join } from 'path';
@@ -41,6 +43,15 @@ import {
   formatPostWithUpvotes,
   postIncludeWithUpvotes,
 } from './posts/post.utils';
+import {
+  getViewerRelations,
+  visiblePostWhere,
+} from './posts/post-visibility';
+import {
+  deleteUploadedFiles,
+  readMediaKind,
+  UPLOADS_DIR,
+} from './media/media-files';
 
 const execFileAsync = promisify(execFile);
 
@@ -61,34 +72,6 @@ export class AppController {
     private readonly prisma: PrismaService,
     private readonly feedGateway: FeedGateway,
   ) {}
-
-  private async getAcceptedFriendIds(userId: number): Promise<number[]> {
-    const friendships = await this.prisma.friendship.findMany({
-      where: {
-        status: 'ACCEPTED',
-        OR: [{ userId }, { friendId: userId }],
-      },
-    });
-
-    return friendships.map((friendship) =>
-      friendship.userId === userId ? friendship.friendId : friendship.userId,
-    );
-  }
-
-  private async getBlockedUserIds(userId: number): Promise<number[]> {
-    const blocked = (await this.prisma.friendship.findMany({
-      where: {
-        status: 'BLOCKED',
-        OR: [{ userId }, { friendId: userId }],
-      },
-    })) ?? [];
-
-    return blocked
-      .filter((relation) => relation.status === 'BLOCKED')
-      .map((relation) =>
-      relation.userId === userId ? relation.friendId : relation.userId,
-      );
-  }
 
   private isChallengeActiveNow(
     challenge: {
@@ -436,7 +419,11 @@ export class AppController {
         '-ac', '2',
         '-movflags', '+faststart',
         normalizedPath,
-      ]);
+      ], {
+        // A stuck or huge transcode must not hold the request forever.
+        timeout: 3 * 60 * 1000,
+        killSignal: 'SIGKILL',
+      });
       await fs.unlink(file.path);
       await fs.rename(normalizedPath, outputPath);
       file.filename = outputFilename;
@@ -499,13 +486,13 @@ export class AppController {
       const hasAllowedExtension = allowedExtensions.includes(extension);
 
       if (!hasAllowedMimeType && !hasAllowedExtension) {
-        callback(new Error('Unsupported media type'), false);
+        callback(new UnsupportedMediaTypeException('Unsupported media type'), false);
         return;
       }
       callback(null, true);
     },
     storage: diskStorage({
-      destination: './uploads',
+      destination: UPLOADS_DIR,
       filename: (req, file, callback) => {
         const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
         const originalExtension = extname(file.originalname).toLowerCase();
@@ -539,10 +526,7 @@ export class AppController {
 
     const mediaType = this.resolveMediaType(file.mimetype, file.originalname);
     try {
-      if (mediaType === MediaType.VIDEO) {
-        await this.normalizeVideo(file);
-      }
-
+      // Cheap checks first: no transcoding for a post that will be refused.
       const challenge = await this.resolveChallengeForPost(
         user.userId,
         challengeId,
@@ -557,6 +541,17 @@ export class AppController {
         throw new ConflictException('Tu as déjà réalisé ce défi.');
       }
 
+      // The name and MIME type come from the client: check the actual bytes.
+      const actualKind = await readMediaKind(file.path);
+      const expectedKind = mediaType === MediaType.VIDEO ? 'video' : 'image';
+      if (actualKind !== expectedKind) {
+        throw new UnsupportedMediaTypeException('Unsupported media type');
+      }
+
+      if (mediaType === MediaType.VIDEO) {
+        await this.normalizeVideo(file);
+      }
+
       const post = await this.prisma.post.create({
         data: {
           photoUrl: `/uploads/${file.filename}`,
@@ -564,21 +559,43 @@ export class AppController {
           challengeId: challenge.id,
           userId: user.userId,
         },
-        include: postIncludeWithUpvotes(user.userId),
+        include: {
+          ...postIncludeWithUpvotes(user.userId),
+          user: {
+            select: {
+              id: true,
+              username: true,
+              avatarUrl: true,
+              avatarKey: true,
+              isPrivate: true,
+            },
+          },
+        },
       });
 
-      const formattedPost = formatPostWithUpvotes(post, user.userId);
+      const { isPrivate: authorIsPrivate, ...author } = post.user;
+      const formattedPost = formatPostWithUpvotes(
+        { ...post, user: author },
+        user.userId,
+      );
       // Le feed global temps réel ne reçoit que les posts globaux ; les posts de
-    // défis de groupe restent dans le feed privé du groupe (rafraîchi au pull).
+      // défis de groupe restent dans le feed privé du groupe (rafraîchi au pull).
+      // Seules les personnes autorisées à voir le post le reçoivent.
       if (challenge.conversationId == null && challenge.latitude == null) {
-      this.feedGateway.broadcastNewPost(formattedPost);
-      console.log('[posts] created', post.id, file.filename, mediaType);
+        void this.feedGateway
+          .broadcastNewPost(formattedPost, {
+            id: user.userId,
+            isPrivate: authorIsPrivate,
+          })
+          .catch(() => undefined);
       }
 
       return formattedPost;
     } catch (error) {
       await fs.unlink(file.path).catch(() => undefined);
-      console.error('[posts] upload failed', error);
+      if (!(error instanceof HttpException)) {
+        console.error('[posts] upload failed', error);
+      }
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
@@ -597,11 +614,7 @@ export class AppController {
     @Query('challengeId') challengeIdRaw?: string,
     @Query('scope') scope?: string,
   ) {
-    const [friendIds, blockedUserIds] = await Promise.all([
-      this.getAcceptedFriendIds(user.userId),
-      this.getBlockedUserIds(user.userId),
-    ]);
-    const feedUserIds = [...new Set([...friendIds, user.userId])];
+    const relations = await getViewerRelations(this.prisma, user.userId);
 
     const now = new Date();
     const activeChallenges = await this.getActiveGlobalChallenges(now);
@@ -649,34 +662,18 @@ export class AppController {
       challengeIds = [challengeId];
     }
 
-const authorFilters = blockedUserIds.length === 0
-  ? [
-      { userId: { in: [...new Set([...friendIds, user.userId])] } },
-      { user: { isPrivate: false } },
-    ]
-  : [
-      {
-        userId: {
-          in: [...new Set([...friendIds, user.userId])].filter(
-            (id) => !blockedUserIds.includes(id),
-          ),
-        },
+    const posts = await this.prisma.post.findMany({
+      where: {
+        AND: [
+          visiblePostWhere(user.userId, relations),
+          { challengeId: { in: challengeIds } },
+        ],
       },
-      { user: { isPrivate: false, id: { notIn: blockedUserIds } } },
-    ];
-
-const posts = await this.prisma.post.findMany({
-  where: {
-    isGhosted: false,
-    moderationStatus: { not: 'REMOVED' },
-    OR: authorFilters,
-    challengeId: { in: challengeIds },
-  },
-  orderBy: {
-    createdAt: 'desc',
-  },
-  include: postIncludeWithUpvotes(user.userId),
-});
+      orderBy: {
+        createdAt: 'desc',
+      },
+      include: postIncludeWithUpvotes(user.userId),
+    });
 
     return posts.map((post) => formatPostWithUpvotes(post, user.userId));
   }
@@ -716,40 +713,49 @@ const posts = await this.prisma.post.findMany({
       .filter((challenge) => !this.isChallengeActiveNow(challenge, now))
       .map((challenge) => challenge.id);
 
-    const [friendIds, blockedUserIds] = await Promise.all([
-      this.getAcceptedFriendIds(user.userId),
-      this.getBlockedUserIds(user.userId),
-    ]);
-
-    const authorFilters = blockedUserIds.length === 0
-      ? [
-          { userId: { in: [...new Set([...friendIds, user.userId])] } },
-          { user: { isPrivate: false } },
-        ]
-      : [
-          {
-            userId: {
-              in: [...new Set([...friendIds, user.userId])].filter(
-                (id) => !blockedUserIds.includes(id),
-              ),
-            },
-          },
-          { user: { isPrivate: false, id: { notIn: blockedUserIds } } },
-        ];
+    const relations = await getViewerRelations(this.prisma, user.userId);
 
     const posts = await this.prisma.post.findMany({
       where: {
-        // Même règle de visibilité que le feed : publics, amis et soi-même.
-        OR: authorFilters,
-        challengeId: { in: completedChallengeIds },
-        upVotes: { some: {} },
-        ...(since ? { createdAt: { gte: since } } : {}),
+        // Même règle de visibilité que le feed (publics, amis, soi-même ;
+        // ni posts modérés, ni utilisateurs bloqués).
+        AND: [
+          visiblePostWhere(user.userId, relations),
+          {
+            challengeId: { in: completedChallengeIds },
+            upVotes: { some: {} },
+            ...(since ? { createdAt: { gte: since } } : {}),
+          },
+        ],
       },
       orderBy: [{ upVotes: { _count: 'desc' } }, { createdAt: 'desc' }],
       take: 50,
       include: postIncludeWithUpvotes(user.userId),
     });
 
-    return posts.map(formatPostWithUpvotes);
+    // Ne pas passer formatPostWithUpvotes directement à map : il recevrait
+    // l'index du tableau comme userId (reactedByMe faux).
+    return posts.map((post) => formatPostWithUpvotes(post, user.userId));
+  }
+
+  @Delete('posts/:id')
+  @ApiOperation({ summary: 'Supprimer un de ses propres posts' })
+  @ApiResponse({ status: 200, description: 'Post supprimé' })
+  async deleteOwnPost(
+    @CurrentUser() user: ValidatedUser,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    const post = await this.prisma.post.findUnique({
+      where: { id },
+      select: { id: true, userId: true, photoUrl: true },
+    });
+    if (!post || post.userId !== user.userId) {
+      throw new NotFoundException('Post introuvable.');
+    }
+
+    // Upvotes, réactions, signalements et liens de partage suivent par cascade.
+    await this.prisma.post.delete({ where: { id } });
+    await deleteUploadedFiles([post.photoUrl]);
+    return { deleted: true };
   }
 }

@@ -2,6 +2,9 @@ import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
+import { mkdtempSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 
 describe('UsersController', () => {
   let controller: UsersController;
@@ -11,6 +14,7 @@ describe('UsersController', () => {
     deleteAccount: jest.Mock;
     updatePrivacy: jest.Mock;
     updateAvatar: jest.Mock;
+    getAvatarUrl: jest.Mock;
   };
 
   const user = { userId: 1, email: 'a@b.com', username: 'alice' };
@@ -22,6 +26,8 @@ describe('UsersController', () => {
       deleteAccount: jest.fn(),
       updatePrivacy: jest.fn(),
       updateAvatar: jest.fn(),
+      // The JWT user carries no avatar: the previous one is read from the DB.
+      getAvatarUrl: jest.fn().mockResolvedValue(null),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -107,7 +113,10 @@ describe('UsersController', () => {
     });
 
     it('stores the uploaded avatar url', async () => {
-      const file = { filename: 'avatar-123.png' } as Express.Multer.File;
+      const dir = mkdtempSync(join(tmpdir(), 'crazyreal-avatar-'));
+      const path = join(dir, 'avatar-123.png');
+      writeFileSync(path, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+      const file = { filename: 'avatar-123.png', path } as Express.Multer.File;
       usersService.updateAvatar.mockResolvedValue({ id: 1 });
 
       await expect(controller.uploadAvatar(file, user)).resolves.toEqual({
@@ -117,6 +126,20 @@ describe('UsersController', () => {
         avatarUrl: '/uploads/avatar-123.png',
         avatarKey: null,
       });
+    });
+  });
+
+  describe('uploadAvatar content check', () => {
+    it('refuses a file that is not really an image', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'crazyreal-avatar-'));
+      const path = join(dir, 'avatar-evil.png');
+      writeFileSync(path, '<html></html>');
+      const file = { filename: 'avatar-evil.png', path } as Express.Multer.File;
+
+      await expect(controller.uploadAvatar(file, user)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(usersService.updateAvatar).not.toHaveBeenCalled();
     });
   });
 

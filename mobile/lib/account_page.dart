@@ -11,6 +11,7 @@ import 'models/user_streak.dart';
 import 'services/api_exception.dart';
 import 'services/feed_service.dart';
 import 'setting_page.dart';
+import 'utils/account_rules.dart';
 import 'widgets/feed_avatar.dart';
 import 'widgets/paper.dart';
 import 'widgets/profile_header.dart';
@@ -836,8 +837,14 @@ class AccountPageState extends State<AccountPage> {
               if (value == null || value.trim().isEmpty) {
                 return l10n.pleaseEnterUsername;
               }
-              if (value.trim().length < 3) {
+              final username = value.trim();
+              if (username.length < 3) {
                 return l10n.usernameTooShort;
+              }
+              // Older accounts may predate the rule: only a new name is checked.
+              if (username != (_user?['username']?.toString() ?? '') &&
+                  !usernamePattern.hasMatch(username)) {
+                return l10n.usernameInvalid;
               }
               return null;
             },

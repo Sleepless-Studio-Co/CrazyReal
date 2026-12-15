@@ -692,6 +692,18 @@ abstract class AppLocalizations {
   /// **'Please enter a username'**
   String get pleaseEnterUsername;
 
+  /// Validation message for a username with forbidden characters
+  ///
+  /// In en, this message translates to:
+  /// **'Username: 3 to 24 letters, digits, _ or . (no spaces or accents)'**
+  String get usernameInvalid;
+
+  /// Validation message for a password over the 72-character limit
+  ///
+  /// In en, this message translates to:
+  /// **'Password must be at most 72 characters'**
+  String get passwordTooLong;
+
   /// Validation message for short username
   ///
   /// In en, this message translates to:
@@ -719,7 +731,7 @@ abstract class AppLocalizations {
   /// Validation message for short password
   ///
   /// In en, this message translates to:
-  /// **'Password must be at least 6 characters'**
+  /// **'Password must be at least 8 characters'**
   String get passwordTooShort;
 
   /// Validation message for confirm password
