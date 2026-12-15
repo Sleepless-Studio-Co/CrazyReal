@@ -2,27 +2,59 @@ import {
   WebSocketGateway,
   WebSocketServer,
   OnGatewayConnection,
-  OnGatewayDisconnect,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
+import { Challenge } from '@prisma/client';
 import { JWT_CONFIG_KEYS } from '../auth/jwt.config';
-import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from './push.service';
 import type { NotificationPreference } from './push.service';
+import {
+  authenticateSocket,
+  extractSocketToken,
+  userRoom,
+} from '../auth/ws-auth';
+import { corsOrigins } from '../config/cors';
+
+const HOUR_MS = 60 * 60 * 1000;
+// Custom durations are capped at one year by the admin DTO.
+const MAX_CHALLENGE_DURATION_MS = 8760 * HOUR_MS;
+// A scheduled challenge is announced if it started within this window
+// (the loop runs every minute).
+const START_ANNOUNCE_WINDOW_MS = 2 * 60 * 1000;
+
+export function challengeEndsAt(challenge: {
+  date: Date;
+  type: string;
+  durationHours: number | null;
+  endsAt: Date | null;
+}): Date {
+  const durationHours =
+    challenge.durationHours ?? (challenge.type === 'SPECIAL' ? 24 : 84);
+  return (
+    challenge.endsAt ??
+    new Date(challenge.date.getTime() + durationHours * HOUR_MS)
+  );
+}
+
+type ReminderChallenge = Challenge & {
+  conversation: { participants: { userId: number }[] } | null;
+  registrations: { userId: number }[];
+};
 
 @WebSocketGateway({
   namespace: '/notifications',
-  cors: { origin: '*' },
+  cors: { origin: corsOrigins() },
 })
 @Injectable()
-export class NotificationGateway
-  implements OnGatewayConnection, OnGatewayDisconnect
-{
+export class NotificationGateway implements OnGatewayConnection {
+  private readonly logger = new Logger(NotificationGateway.name);
   private reminderTimer?: NodeJS.Timeout;
+  // ponytail: en mémoire, donc un redémarrage peut renvoyer un rappel déjà
+  // parti ; à stocker en base le jour où ça gêne.
   private readonly sentReminderKeys = new Set<string>();
 
   constructor(
@@ -35,62 +67,30 @@ export class NotificationGateway
   @WebSocketServer()
   server: Server;
 
-  // Map userId to socket IDs
-  private userSockets: Map<number, string[]> = new Map();
-
   async handleConnection(client: Socket) {
-    const token = this.extractToken(client);
-    if (!token) {
-      client.disconnect();
-      return;
-    }
-
-    try {
-      const payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
-        secret: this.configService.getOrThrow<string>(JWT_CONFIG_KEYS.secret),
-      });
-      const userId = payload.sub;
-
-      const sockets = this.userSockets.get(userId) || [];
-      sockets.push(client.id);
-      this.userSockets.set(userId, sockets);
-      console.log(`[notif] User ${userId} connected (${client.id})`);
-    } catch {
-      client.disconnect();
-    }
+    const payload = await authenticateSocket(
+      client,
+      this.jwtService,
+      this.configService.getOrThrow<string>(JWT_CONFIG_KEYS.secret),
+      this.prisma,
+    );
+    if (!payload) return;
+    // Every socket of a user joins their room: reaching (or evicting) a user
+    // needs no bookkeeping, and multiple devices just work.
+    await client.join(userRoom(payload.sub));
   }
 
+  /** Kept for compatibility with existing tests; see extractSocketToken. */
   private extractToken(client: Socket): string | null {
-    const authToken = client.handshake.auth?.token;
-    if (typeof authToken === 'string' && authToken.startsWith('Bearer ')) {
-      return authToken.slice(7);
-    }
-    if (typeof authToken === 'string' && authToken.length > 0) {
-      return authToken;
-    }
-    return null;
-  }
-
-  handleDisconnect(client: Socket) {
-    for (const [userId, sockets] of this.userSockets.entries()) {
-      const index = sockets.indexOf(client.id);
-      if (index !== -1) {
-        sockets.splice(index, 1);
-        if (sockets.length === 0) {
-          this.userSockets.delete(userId);
-        } else {
-          this.userSockets.set(userId, sockets);
-        }
-        break;
-      }
-    }
+    return extractSocketToken(client);
   }
 
   onModuleInit() {
     this.reminderTimer = setInterval(() => {
-      void this.sendChallengeReminders();
+      void this.runScheduledNotifications();
     }, 60_000);
-    void this.sendChallengeReminders();
+    this.reminderTimer.unref?.();
+    void this.runScheduledNotifications();
   }
 
   onModuleDestroy() {
@@ -98,12 +98,7 @@ export class NotificationGateway
   }
 
   sendToUser(userId: number, event: string, data: any) {
-    const sockets = this.userSockets.get(userId);
-    if (sockets) {
-      sockets.forEach((socketId) => {
-        this.server.to(socketId).emit(event, data);
-      });
-    }
+    this.server?.to(userRoom(userId)).emit(event, data);
   }
 
   broadcast(event: string, data: any) {
@@ -116,40 +111,73 @@ export class NotificationGateway
     data: any,
     preference?: NotificationPreference,
   ) {
+    if (userIds.length === 0) return;
     const users = preference
       ? await this.prisma.user.findMany({
           where: { id: { in: userIds }, [preference]: true },
           select: { id: true },
         })
       : userIds.map((id) => ({ id }));
-    for (const user of users) this.sendToUser(user.id, event, data);
+    if (users.length === 0 || !this.server) return;
+    this.server.to(users.map((user) => userRoom(user.id))).emit(event, data);
+  }
+
+  private async runScheduledNotifications() {
+    try {
+      await this.sendChallengeReminders();
+    } catch (error) {
+      // A failing tick (DB hiccup) must not become an unhandled rejection.
+      this.logger.warn(`scheduled notifications failed: ${String(error)}`);
+    }
+  }
+
+  /** Who a challenge notification goes to. */
+  private async audienceFor(challenge: ReminderChallenge): Promise<number[]> {
+    if (challenge.conversation) {
+      return challenge.conversation.participants.map((p) => p.userId);
+    }
+    if (challenge.latitude != null) {
+      // Map challenges only concern the people registered to them.
+      return challenge.registrations.map((r) => r.userId);
+    }
+    return (await this.prisma.user.findMany({ select: { id: true } })).map(
+      (user) => user.id,
+    );
   }
 
   private async sendChallengeReminders() {
     const now = new Date();
-    const challenges = await this.prisma.challenge.findMany({
-      where: { isActive: true, date: { lte: now } },
-      include: {
-        conversation: {
-          select: { participants: { select: { userId: true } } },
+    // Only challenges that may still be running: the previous query loaded
+    // every challenge since the project started, every minute.
+    const challenges: ReminderChallenge[] =
+      await this.prisma.challenge.findMany({
+        where: {
+          isActive: true,
+          date: {
+            lte: now,
+            gte: new Date(now.getTime() - MAX_CHALLENGE_DURATION_MS),
+          },
+          OR: [{ endsAt: null }, { endsAt: { gt: now } }],
         },
-      },
-    });
+        include: {
+          conversation: {
+            select: { participants: { select: { userId: true } } },
+          },
+          registrations: { select: { userId: true } },
+        },
+      });
 
     for (const challenge of challenges) {
-      const durationHours =
-        challenge.durationHours ?? (challenge.type === 'SPECIAL' ? 24 : 84);
-      const endsAt =
-        challenge.endsAt ??
-        new Date(challenge.date.getTime() + durationHours * 60 * 60 * 1000);
-      const remainingMs = endsAt.getTime() - now.getTime();
+      await this.announceScheduledStart(challenge, now);
+
+      const remainingMs = challengeEndsAt(challenge).getTime() - now.getTime();
       if (remainingMs <= 0) continue;
 
       const thresholds = [24, 1];
       for (const [index, thresholdHours] of thresholds.entries()) {
-        const thresholdMs = thresholdHours * 60 * 60 * 1000;
+        const thresholdMs = thresholdHours * HOUR_MS;
         const nextThresholdMs = thresholds[index + 1]
-          ? thresholds[index + 1] * 60 * 60 * 1000
+          ? thresholds[index + 1] * HOUR_MS
           : 0;
         if (
           remainingMs > thresholdMs ||
@@ -160,21 +188,20 @@ export class NotificationGateway
 
         const key = `${challenge.id}:${thresholdHours}`;
         if (this.sentReminderKeys.has(key)) continue;
-        const userIds = challenge.conversation
-          ? challenge.conversation.participants.map(
-              (participant) => participant.userId,
-            )
-          : (await this.prisma.user.findMany({ select: { id: true } })).map(
-              (user) => user.id,
-            );
-        await this.sendToUsers(userIds, 'challengeReminder', {
-          challengeId: challenge.id,
-          challengeTitle: challenge.title,
-          // null pour les défis de groupe ; l'app choisit sinon le titre dans sa langue.
-          challengeTranslations: challenge.translations,
-          hoursRemaining: thresholdHours,
-          isGlobal: challenge.conversationId == null,
-        }, 'notifyChallengeReminders');
+        const userIds = await this.audienceFor(challenge);
+        await this.sendToUsers(
+          userIds,
+          'challengeReminder',
+          {
+            challengeId: challenge.id,
+            challengeTitle: challenge.title,
+            // null pour les défis de groupe ; l'app choisit sinon le titre dans sa langue.
+            challengeTranslations: challenge.translations,
+            hoursRemaining: thresholdHours,
+            isGlobal: challenge.conversationId == null,
+          },
+          'notifyChallengeReminders',
+        );
         const pushDelivered = await this.pushService.sendToUsers(
           userIds,
           'Défi bientôt terminé',
@@ -193,5 +220,61 @@ export class NotificationGateway
         }
       }
     }
+  }
+
+  /**
+   * A global challenge created ahead of time is announced when it actually
+   * starts (it used to be announced at creation, days before, even inactive).
+   */
+  private async announceScheduledStart(
+    challenge: ReminderChallenge,
+    now: Date,
+  ) {
+    if (challenge.conversationId != null) return;
+    const startsAt = challenge.date.getTime();
+    const wasScheduled = challenge.createdAt.getTime() < startsAt - 60_000;
+    if (!wasScheduled) return; // already announced at creation
+    if (now.getTime() - startsAt > START_ANNOUNCE_WINDOW_MS) return;
+
+    const key = `${challenge.id}:start`;
+    if (this.sentReminderKeys.has(key)) return;
+    this.sentReminderKeys.add(key);
+
+    await this.notifyChallengeCreated(
+      challenge,
+      await this.audienceFor(challenge),
+    );
+  }
+
+  /** "New challenge" notification (socket + push) for a global challenge. */
+  async notifyChallengeCreated(
+    challenge: Pick<Challenge, 'id' | 'title' | 'translations'>,
+    userIds: number[],
+  ) {
+    await this.sendToUsers(
+      userIds,
+      'challengeCreated',
+      {
+        challengeId: challenge.id,
+        challengeTitle: challenge.title,
+        // L'app choisit le titre dans sa langue (cf. global_notification_service).
+        challengeTranslations: challenge.translations,
+        isGlobal: true,
+      },
+      'notifyNewChallenges',
+    );
+    await this.pushService.sendToUsers(
+      userIds,
+      'Nouveau défi global',
+      challenge.title,
+      'challenges',
+      {
+        event: 'challengeCreated',
+        challengeId: String(challenge.id),
+        isGlobal: 'true',
+        channelId: 'challenges',
+      },
+      'notifyNewChallenges',
+    );
   }
 }

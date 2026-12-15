@@ -33,7 +33,7 @@ describe('AdminService', () => {
     post: { count: jest.Mock };
     user: { findMany: jest.Mock };
   };
-  let notificationGateway: { sendToUsers: jest.Mock };
+  let notificationGateway: { sendToUsers: jest.Mock; notifyChallengeCreated: jest.Mock };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -50,7 +50,7 @@ describe('AdminService', () => {
       post: { count: jest.fn() },
       user: { findMany: jest.fn().mockResolvedValue([{ id: 2 }]) },
     };
-    notificationGateway = { sendToUsers: jest.fn() };
+    notificationGateway = { sendToUsers: jest.fn(), notifyChallengeCreated: jest.fn() };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -89,14 +89,12 @@ describe('AdminService', () => {
   });
 
   describe('createChallenge', () => {
-    it('creates a challenge and broadcasts the event', async () => {
-      prismaService.challenge.create.mockResolvedValue({
-        id: 1,
-        title: 'Défi',
-      });
+    it('creates a live challenge and announces it right away', async () => {
+      const created = { id: 1, title: 'Défi', date: new Date(), isActive: true, latitude: null };
+      prismaService.challenge.create.mockResolvedValue(created);
       await expect(
         service.createChallenge({ title: 'Défi', type: 'WEEKLY_A' }),
-      ).resolves.toEqual({ id: 1, title: 'Défi' });
+      ).resolves.toEqual(created);
 
       expect(prismaService.challenge.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
@@ -105,12 +103,19 @@ describe('AdminService', () => {
           isActive: true,
         }),
       });
-      expect(notificationGateway.sendToUsers).toHaveBeenCalledWith(
+      expect(notificationGateway.notifyChallengeCreated).toHaveBeenCalledWith(
+        created,
         [2],
-        'challengeCreated',
-        expect.objectContaining({ isGlobal: true }),
-        'notifyNewChallenges',
       );
+    });
+
+    it.each([
+      ['scheduled in 3 days', { date: new Date(Date.now() + 3 * 864e5), isActive: true }],
+      ['inactive', { date: new Date(), isActive: false }],
+    ])('does not announce a %s challenge at creation', async (_label, fields) => {
+      prismaService.challenge.create.mockResolvedValue({ id: 1, title: 'Défi', latitude: null, ...fields });
+      await service.createChallenge({ title: 'Défi' });
+      expect(notificationGateway.notifyChallengeCreated).not.toHaveBeenCalled();
     });
 
     it('maps a P2002 to a ConflictException', async () => {

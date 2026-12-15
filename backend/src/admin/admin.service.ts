@@ -126,35 +126,20 @@ export class AdminService {
           icon: dto.icon ?? null,
         },
       });
-      const userIds = (
-        await this.prisma.user.findMany({ select: { id: true } })
-      ).map((user) => user.id);
-      const notification = {
-        challengeId: challenge.id,
-        challengeTitle: challenge.title,
-        // L'app choisit le titre dans sa langue (cf. global_notification_service).
-        challengeTranslations: challenge.translations,
-        isGlobal: true,
-      };
-      await this.notificationGateway.sendToUsers(
-        userIds,
-        'challengeCreated',
-        notification,
-        'notifyNewChallenges',
-      );
-      await this.pushService?.sendToUsers(
-        userIds,
-        'Nouveau défi global',
-        challenge.title,
-        'challenges',
-        {
-          event: 'challengeCreated',
-          challengeId: String(challenge.id),
-          isGlobal: 'true',
-          channelId: 'challenges',
-        },
-        'notifyNewChallenges',
-      );
+      // Announce now only if the challenge is live (or is a map challenge,
+      // which people register to ahead of time). A scheduled global challenge
+      // is announced when it starts (NotificationGateway); an inactive one,
+      // never.
+      const startsNow = challenge.date.getTime() <= Date.now() + 60_000;
+      if (challenge.isActive && (startsNow || challenge.latitude != null)) {
+        const userIds = (
+          await this.prisma.user.findMany({ select: { id: true } })
+        ).map((user) => user.id);
+        await this.notificationGateway.notifyChallengeCreated(
+          challenge,
+          userIds,
+        );
+      }
       return challenge;
     } catch (e) {
       throw this.mapPrismaError(e);
