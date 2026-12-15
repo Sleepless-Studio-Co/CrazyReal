@@ -173,23 +173,28 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
                           border: isSelected ? context.paper.accent : null,
                         ),
                         clipBehavior: Clip.antiAlias,
-                        child: CheckboxListTile(
-                          value: isSelected,
-                          onChanged: (_) => _toggleSelection(friend['id']),
-                          activeColor: paperAccentStrong,
-                          controlAffinity: ListTileControlAffinity.trailing,
-                          title: Text(username, style: paperValue(context)),
-                          secondary: ExcludeSemantics(
-                            child: FeedAvatar(
-                              username: username,
-                              avatarUrl: friend['avatarUrl']?.toString(),
-                              avatarKey: friend['avatarKey']?.toString(),
-                              size: 42,
+                        // Own Material so the tap ripple shows above the
+                        // card colour.
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: CheckboxListTile(
+                            value: isSelected,
+                            onChanged: (_) => _toggleSelection(friend['id']),
+                            activeColor: paperAccentStrong,
+                            controlAffinity: ListTileControlAffinity.trailing,
+                            title: Text(username, style: paperValue(context)),
+                            secondary: ExcludeSemantics(
+                              child: FeedAvatar(
+                                username: username,
+                                avatarUrl: friend['avatarUrl']?.toString(),
+                                avatarKey: friend['avatarKey']?.toString(),
+                                size: 42,
+                              ),
                             ),
-                          ),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 4,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
                           ),
                         ),
                       );
