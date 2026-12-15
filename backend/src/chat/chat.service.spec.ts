@@ -21,6 +21,7 @@ describe('ChatService', () => {
       update: jest.Mock;
       delete: jest.Mock;
       count: jest.Mock;
+      findFirst?: jest.Mock;
     };
     friendship: {
       findMany: jest.Mock;
@@ -75,11 +76,14 @@ describe('ChatService', () => {
       },
       post: {
         deleteMany: jest.fn(),
-        findMany: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
       },
       $executeRaw: jest.fn(),
-      // Le callback reçoit le mock lui-même comme client de transaction.
-      $transaction: jest.fn((fn) => fn(prismaService)),
+      // Le callback reçoit le mock lui-même comme client de transaction ;
+      // la forme tableau résout simplement les promesses.
+      $transaction: jest.fn((arg) =>
+        Array.isArray(arg) ? Promise.all(arg) : arg(prismaService),
+      ),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -630,4 +634,36 @@ describe('ChatService', () => {
       expect(prismaService.participant.update).not.toHaveBeenCalled();
     });
   });
+
+  describe('sendMessage', () => {
+    it('stores the message and bumps the conversation last activity', async () => {
+      prismaService.participant.findUnique.mockResolvedValue({ id: 1 });
+      prismaService.friendship.findMany.mockResolvedValue([]);
+      prismaService.participant.findFirst = jest.fn().mockResolvedValue(null);
+      prismaService.participant.findMany.mockResolvedValue([{ userId: 2 }]);
+      prismaService.message.create.mockResolvedValue({
+        id: 7,
+        content: 'yo',
+        sender: { id: 1, username: 'alice' },
+      });
+      prismaService.conversation.update.mockResolvedValue({});
+
+      await expect(service.sendMessage(5, 1, 'yo')).resolves.toMatchObject({
+        id: 7,
+      });
+      expect(prismaService.conversation.update).toHaveBeenCalledWith({
+        where: { id: 5 },
+        data: { lastMessageAt: expect.any(Date) },
+      });
+    });
+
+    it('refuses a non-participant', async () => {
+      prismaService.participant.findUnique.mockResolvedValue(null);
+      await expect(service.sendMessage(5, 9, 'yo')).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expect(prismaService.message.create).not.toHaveBeenCalled();
+    });
+  });
+
 });

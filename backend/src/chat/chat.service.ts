@@ -169,9 +169,8 @@ export class ChatService {
           },
         },
       },
-      orderBy: {
-        createdAt: 'desc',
-      },
+      // Dernière activité d'abord (et non date de création du groupe).
+      orderBy: [{ lastMessageAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
       skip: (page - 1) * limit,
       take: limit,
     });
@@ -567,7 +566,8 @@ export class ChatService {
       throw new ForbiddenException('Tu ne peux plus écrire à cet utilisateur.');
     }
 
-    const message = await this.prisma.message.create({
+    const [message] = await this.prisma.$transaction([
+      this.prisma.message.create({
       data: {
         content: content,
         senderId: senderId,
@@ -583,7 +583,12 @@ export class ChatService {
           },
         },
       },
-    });
+      }),
+      this.prisma.conversation.update({
+        where: { id: conversationId },
+        data: { lastMessageAt: new Date() },
+      }),
+    ]);
 
     const recipientIds = (
       await this.prisma.participant.findMany({
