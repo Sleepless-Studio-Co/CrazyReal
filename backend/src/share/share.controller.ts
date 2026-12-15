@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { postInclude } from '../posts/post.utils';
+import { getViewerRelations, visiblePostWhere } from '../posts/post-visibility';
 import type { ValidatedUser } from '../auth/interfaces/auth-user.interface';
 
 const SHARE_LINK_TTL_DAYS = 30;
@@ -30,12 +31,25 @@ export class ShareController {
       throw new NotFoundException('Post introuvable.');
     }
 
+    // A share link makes the post public to anyone holding it. Allowed for
+    // your own posts, and for the global posts of public accounts you can
+    // see. Never for someone else's private or group post (ids are
+    // sequential, so any post could be shared before).
+    const relations = await getViewerRelations(this.prisma, user.userId);
     const post = await this.prisma.post.findFirst({
       where: {
-        id: postId,
-        OR: [
-          { userId: user.userId },
-          { challenge: { conversationId: null } },
+        AND: [
+          { id: postId },
+          visiblePostWhere(user.userId, relations),
+          {
+            OR: [
+              { userId: user.userId },
+              {
+                challenge: { conversationId: null },
+                user: { isPrivate: false },
+              },
+            ],
+          },
         ],
       },
       select: { id: true },
@@ -58,7 +72,12 @@ export class ShareController {
   @Get(':token/feed')
   async getGuestFeed(@Param('token') token: string) {
     const share = await this.prisma.shareLink.findFirst({
-      where: { token, expiresAt: { gt: new Date() } },
+      where: {
+        token,
+        expiresAt: { gt: new Date() },
+        // A post removed by moderation stops being shared.
+        post: { isGhosted: false, moderationStatus: { not: 'REMOVED' } },
+      },
       include: {
         post: {
           include: postInclude,
@@ -69,10 +88,14 @@ export class ShareController {
       throw new NotFoundException('Ce lien de partage est invalide ou expiré.');
     }
 
+    // Teaser post for guests: public accounts only, never a moderated post.
     const globalPosts = await this.prisma.post.findMany({
       where: {
         challenge: { conversationId: null },
         id: { not: share.postId },
+        user: { isPrivate: false },
+        isGhosted: false,
+        moderationStatus: { not: 'REMOVED' },
       },
       orderBy: { createdAt: 'desc' },
       take: 1,
