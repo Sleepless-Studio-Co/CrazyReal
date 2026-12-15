@@ -536,4 +536,33 @@ describe('FriendsService', () => {
     });
   });
 
+  describe('removeRelation', () => {
+    it('deletes an accepted or pending relation in either direction', async () => {
+      prismaService.friendship.findFirst.mockResolvedValue({ id: 9 });
+
+      await expect(service.removeRelation(1, 2)).resolves.toEqual({
+        success: true,
+      });
+      expect(prismaService.friendship.findFirst).toHaveBeenCalledWith({
+        where: {
+          status: { in: ['ACCEPTED', 'PENDING'] },
+          OR: [
+            { userId: 1, friendId: 2 },
+            { userId: 2, friendId: 1 },
+          ],
+        },
+      });
+      expect(prismaService.friendship.delete).toHaveBeenCalledWith({
+        where: { id: 9 },
+      });
+    });
+
+    it('never lifts a block (404 when only a BLOCKED relation exists)', async () => {
+      prismaService.friendship.findFirst.mockResolvedValue(null);
+      await expect(service.removeRelation(1, 2)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(prismaService.friendship.delete).not.toHaveBeenCalled();
+    });
+  });
 });

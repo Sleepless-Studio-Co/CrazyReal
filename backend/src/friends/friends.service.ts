@@ -225,6 +225,29 @@ export class FriendsService {
     return { success: true };
   }
 
+  /**
+   * Retire un ami, ou annule une demande envoyée / refuse une demande reçue.
+   * Un blocage n'est jamais levé ici (voir unblockUser).
+   */
+  async removeRelation(userId: number, otherUserId: number) {
+    const relation = await this.prisma.friendship.findFirst({
+      where: {
+        status: { in: ['ACCEPTED', 'PENDING'] },
+        OR: [
+          { userId, friendId: otherUserId },
+          { userId: otherUserId, friendId: userId },
+        ],
+      },
+    });
+
+    if (!relation) {
+      throw new NotFoundException('Aucune relation avec cet utilisateur.');
+    }
+
+    await this.prisma.friendship.delete({ where: { id: relation.id } });
+    return { success: true };
+  }
+
   async getFriends(userId: number) {
     const friendships = await this.prisma.friendship.findMany({
       where: {
