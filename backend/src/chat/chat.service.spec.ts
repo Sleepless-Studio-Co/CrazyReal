@@ -666,4 +666,25 @@ describe('ChatService', () => {
     });
   });
 
+  describe('deleteGroupChallenge (fichiers)', () => {
+    it('reads the posts media before deleting them', async () => {
+      prismaService.participant.findUnique.mockResolvedValue({ role: 'ADMIN' });
+      prismaService.challenge.findUnique.mockResolvedValue({
+        id: 3,
+        conversationId: 5,
+        creatorId: 2,
+      });
+      prismaService.post.findMany.mockResolvedValue([
+        { photoUrl: '/uploads/does-not-exist.jpg' },
+      ]);
+
+      await expect(service.deleteGroupChallenge(5, 3, 1)).resolves.toEqual({
+        success: true,
+      });
+      expect(prismaService.post.findMany).toHaveBeenCalledWith({
+        where: { challengeId: 3 },
+        select: { photoUrl: true },
+      });
+    });
+  });
 });

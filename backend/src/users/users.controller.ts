@@ -14,9 +14,8 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { promises as fs } from 'fs';
 import { diskStorage } from 'multer';
-import { basename, extname, join } from 'path';
+import { extname } from 'path';
 import {
   ApiBearerAuth,
   ApiBody,
@@ -31,6 +30,11 @@ import type { ValidatedUser } from '../auth/interfaces/auth-user.interface';
 import { UpdatePrivacyDto } from './dto/update-privacy.dto';
 import { UpdateAvatarKeyDto } from './dto/update-avatar-key.dto';
 import { DeviceTokenDto } from './dto/device-token.dto';
+import {
+  deleteUploadedFiles,
+  readMediaKind,
+  UPLOADS_DIR,
+} from '../media/media-files';
 import { UpdateNotificationsDto } from './dto/update-notifications.dto';
 
 const ALLOWED_AVATAR_MIME_TYPES = new Set([
@@ -108,7 +112,7 @@ export class UsersController {
   @ApiOperation({ summary: 'Delete the authenticated user account' })
   @ApiResponse({ status: 200, description: 'Account deleted' })
   async deleteAccount(@CurrentUser() user: ValidatedUser) {
-    await this.deleteStoredAvatar(user.avatarUrl);
+    // Also deletes the avatar and post media files.
     await this.usersService.deleteAccount(user.userId);
     return { message: 'Account deleted' };
   }
@@ -151,7 +155,7 @@ export class UsersController {
     @CurrentUser() user: ValidatedUser,
     @Body() body: UpdateAvatarKeyDto,
   ) {
-    const previousAvatarUrl = user.avatarUrl;
+    const previousAvatarUrl = await this.usersService.getAvatarUrl(user.userId);
 
     const updatedUser = await this.usersService.updateAvatar(user.userId, {
       avatarKey: body.avatarKey,
@@ -182,11 +186,11 @@ export class UsersController {
   @UseInterceptors(
     FileInterceptor('file', {
       storage: diskStorage({
-        destination: './uploads',
+        destination: UPLOADS_DIR,
         filename: (req, file, callback) => {
           const uniqueSuffix =
             Date.now() + '-' + Math.round(Math.random() * 1e9);
-          const ext = extname(file.originalname);
+          const ext = extname(file.originalname).toLowerCase();
           callback(null, `avatar-${uniqueSuffix}${ext}`);
         },
       }),
@@ -225,8 +229,16 @@ export class UsersController {
       throw new BadRequestException('Avatar file is required');
     }
 
+    // Extension and MIME type come from the client: check the actual bytes.
+    if ((await readMediaKind(file.path).catch(() => null)) !== 'image') {
+      await deleteUploadedFiles([`/uploads/${file.filename}`]);
+      throw new BadRequestException(
+        'Only JPEG, PNG, WebP, and GIF avatar images are allowed',
+      );
+    }
+
     const avatarUrl = `/uploads/${file.filename}`;
-    const previousAvatarUrl = user.avatarUrl;
+    const previousAvatarUrl = await this.usersService.getAvatarUrl(user.userId);
 
     const updatedUser = await this.usersService.updateAvatar(user.userId, {
       avatarUrl,
@@ -243,7 +255,7 @@ export class UsersController {
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Remove avatar information' })
   async clearAvatar(@CurrentUser() user: ValidatedUser) {
-    const previousAvatarUrl = user.avatarUrl;
+    const previousAvatarUrl = await this.usersService.getAvatarUrl(user.userId);
 
     const updatedUser = await this.usersService.updateAvatar(user.userId, {
       avatarUrl: null,
@@ -256,24 +268,6 @@ export class UsersController {
   }
 
   private async deleteStoredAvatar(avatarUrl?: string | null) {
-    if (!avatarUrl || !avatarUrl.startsWith('/uploads/')) {
-      return;
-    }
-
-    const fileName = basename(avatarUrl);
-    const filePath = join(process.cwd(), 'uploads', fileName);
-
-    try {
-      await fs.unlink(filePath);
-    } catch (error) {
-      if (
-        typeof error === 'object' &&
-        error !== null &&
-        'code' in error &&
-        (error as { code?: string }).code === 'ENOENT'
-      ) {
-        return;
-      }
-    }
+    await deleteUploadedFiles([avatarUrl]);
   }
 }

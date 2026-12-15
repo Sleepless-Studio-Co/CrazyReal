@@ -18,6 +18,7 @@ import {
   getViewerRelations,
   visiblePostWhere,
 } from '../posts/post-visibility';
+import { deleteUploadedFiles } from '../media/media-files';
 
 const USER_SELECT = {
   id: true,
@@ -522,12 +523,29 @@ export class UsersService {
 
   async deleteAccount(userId: number) {
     try {
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { avatarUrl: true, posts: { select: { photoUrl: true } } },
+      });
       // Dependent rows (posts, messages, participants, friendships, upvotes,
       // refresh tokens) are removed by ON DELETE CASCADE at the DB level.
       await this.prisma.user.delete({ where: { id: userId } });
+      // The media files must go too (store policy: delete the user's data).
+      await deleteUploadedFiles([
+        user?.avatarUrl,
+        ...(user?.posts ?? []).map((post) => post.photoUrl),
+      ]);
     } catch (error) {
       this.handlePrismaError(error);
     }
+  }
+
+  async getAvatarUrl(userId: number): Promise<string | null> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { avatarUrl: true },
+    });
+    return user?.avatarUrl ?? null;
   }
 
   async findPublicProfile(targetId: number, requesterId: number) {

@@ -12,6 +12,7 @@ import {
 } from '../posts/post.utils';
 import { NotificationGateway } from '../bootstrap/notification.gateway';
 import { PushService } from '../bootstrap/push.service';
+import { deleteUploadedFiles } from '../media/media-files';
 
 const MAX_GROUP_MEMBERS = 50;
 
@@ -508,10 +509,15 @@ export class ChatService {
 
     // Post -> Challenge n'a pas de cascade : on retire les publications du défi
     // avec lui (les upvotes suivent par cascade).
+    const posts = await this.prisma.post.findMany({
+      where: { challengeId },
+      select: { photoUrl: true },
+    });
     await this.prisma.$transaction(async (tx) => {
       await tx.post.deleteMany({ where: { challengeId } });
       await tx.challenge.delete({ where: { id: challengeId } });
     });
+    await deleteUploadedFiles(posts.map((post) => post.photoUrl));
 
     return { success: true };
   }
