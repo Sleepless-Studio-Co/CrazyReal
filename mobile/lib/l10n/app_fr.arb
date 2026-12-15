@@ -404,6 +404,14 @@
     "description": "Message de validation pour nom d'utilisateur"
   },
 
+  "usernameInvalid": "Nom d'utilisateur : 3 à 24 lettres, chiffres, _ ou . (sans espace ni accent)",
+  "@usernameInvalid": {
+    "description": "Message de validation pour un nom d'utilisateur avec des caractères interdits"
+  },
+  "passwordTooLong": "Le mot de passe doit contenir au plus 72 caractères",
+  "@passwordTooLong": {
+    "description": "Message de validation pour un mot de passe de plus de 72 caractères"
+  },
   "usernameTooShort": "Le nom d'utilisateur doit contenir au moins 3 caractères",
   "@usernameTooShort": {
     "description": "Message de validation pour nom d'utilisateur court"
@@ -424,7 +432,7 @@
     "description": "Message de validation pour mot de passe"
   },
 
-  "passwordTooShort": "Le mot de passe doit contenir au moins 6 caractères",
+  "passwordTooShort": "Le mot de passe doit contenir au moins 8 caractères",
   "@passwordTooShort": {
     "description": "Message de validation pour mot de passe court"
   },

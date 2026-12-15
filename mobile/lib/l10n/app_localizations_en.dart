@@ -321,6 +321,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pleaseEnterUsername => 'Please enter a username';
 
   @override
+  String get usernameInvalid =>
+      'Username: 3 to 24 letters, digits, _ or . (no spaces or accents)';
+
+  @override
+  String get passwordTooLong => 'Password must be at most 72 characters';
+
+  @override
   String get usernameTooShort => 'Username must be at least 3 characters';
 
   @override
@@ -333,7 +340,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pleaseEnterPassword => 'Please enter a password';
 
   @override
-  String get passwordTooShort => 'Password must be at least 6 characters';
+  String get passwordTooShort => 'Password must be at least 8 characters';
 
   @override
   String get pleaseConfirmPassword => 'Please confirm your password';

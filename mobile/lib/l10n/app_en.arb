@@ -404,6 +404,14 @@
     "description": "Validation message for username"
   },
 
+  "usernameInvalid": "Username: 3 to 24 letters, digits, _ or . (no spaces or accents)",
+  "@usernameInvalid": {
+    "description": "Validation message for a username with forbidden characters"
+  },
+  "passwordTooLong": "Password must be at most 72 characters",
+  "@passwordTooLong": {
+    "description": "Validation message for a password over the 72-character limit"
+  },
   "usernameTooShort": "Username must be at least 3 characters",
   "@usernameTooShort": {
     "description": "Validation message for short username"
@@ -424,7 +432,7 @@
     "description": "Validation message for password"
   },
 
-  "passwordTooShort": "Password must be at least 6 characters",
+  "passwordTooShort": "Password must be at least 8 characters",
   "@passwordTooShort": {
     "description": "Validation message for short password"
   },

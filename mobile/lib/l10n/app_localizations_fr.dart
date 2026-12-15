@@ -325,6 +325,14 @@ class AppLocalizationsFr extends AppLocalizations {
   String get pleaseEnterUsername => 'Veuillez entrer un nom d\'utilisateur';
 
   @override
+  String get usernameInvalid =>
+      'Nom d\'utilisateur : 3 à 24 lettres, chiffres, _ ou . (sans espace ni accent)';
+
+  @override
+  String get passwordTooLong =>
+      'Le mot de passe doit contenir au plus 72 caractères';
+
+  @override
   String get usernameTooShort =>
       'Le nom d\'utilisateur doit contenir au moins 3 caractères';
 
@@ -339,7 +347,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get passwordTooShort =>
-      'Le mot de passe doit contenir au moins 6 caractères';
+      'Le mot de passe doit contenir au moins 8 caractères';
 
   @override
   String get pleaseConfirmPassword => 'Veuillez confirmer votre mot de passe';
