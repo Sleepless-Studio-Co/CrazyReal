@@ -6,12 +6,14 @@ import {
   ConflictException,
   ForbiddenException,
   Get,
+  HttpException,
   NotFoundException,
   Param,
   ParseIntPipe,
   Post,
   Query,
   UploadedFile,
+  UnsupportedMediaTypeException,
   UseInterceptors,
   UseGuards,
 } from '@nestjs/common';
@@ -45,6 +47,11 @@ import {
   getViewerRelations,
   visiblePostWhere,
 } from './posts/post-visibility';
+import {
+  deleteUploadedFiles,
+  readMediaKind,
+  UPLOADS_DIR,
+} from './media/media-files';
 
 const execFileAsync = promisify(execFile);
 
@@ -412,7 +419,11 @@ export class AppController {
         '-ac', '2',
         '-movflags', '+faststart',
         normalizedPath,
-      ]);
+      ], {
+        // A stuck or huge transcode must not hold the request forever.
+        timeout: 3 * 60 * 1000,
+        killSignal: 'SIGKILL',
+      });
       await fs.unlink(file.path);
       await fs.rename(normalizedPath, outputPath);
       file.filename = outputFilename;
@@ -475,13 +486,13 @@ export class AppController {
       const hasAllowedExtension = allowedExtensions.includes(extension);
 
       if (!hasAllowedMimeType && !hasAllowedExtension) {
-        callback(new Error('Unsupported media type'), false);
+        callback(new UnsupportedMediaTypeException('Unsupported media type'), false);
         return;
       }
       callback(null, true);
     },
     storage: diskStorage({
-      destination: './uploads',
+      destination: UPLOADS_DIR,
       filename: (req, file, callback) => {
         const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
         const originalExtension = extname(file.originalname).toLowerCase();
@@ -515,10 +526,7 @@ export class AppController {
 
     const mediaType = this.resolveMediaType(file.mimetype, file.originalname);
     try {
-      if (mediaType === MediaType.VIDEO) {
-        await this.normalizeVideo(file);
-      }
-
+      // Cheap checks first: no transcoding for a post that will be refused.
       const challenge = await this.resolveChallengeForPost(
         user.userId,
         challengeId,
@@ -531,6 +539,17 @@ export class AppController {
       });
       if (existingPost) {
         throw new ConflictException('Tu as déjà réalisé ce défi.');
+      }
+
+      // The name and MIME type come from the client: check the actual bytes.
+      const actualKind = await readMediaKind(file.path);
+      const expectedKind = mediaType === MediaType.VIDEO ? 'video' : 'image';
+      if (actualKind !== expectedKind) {
+        throw new UnsupportedMediaTypeException('Unsupported media type');
+      }
+
+      if (mediaType === MediaType.VIDEO) {
+        await this.normalizeVideo(file);
       }
 
       const post = await this.prisma.post.create({
