@@ -8,41 +8,26 @@ import {
   formatPostWithUpvotes,
   postIncludeWithUpvotes,
 } from '../posts/post.utils';
+import { getViewerRelations, visiblePostWhere } from '../posts/post-visibility';
 import { PostModerationStatus } from '@prisma/client';
 
 @Injectable()
 export class UpVotesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async getAcceptedFriendIds(userId: number): Promise<number[]> {
-    const friendships = await this.prisma.friendship.findMany({
-      where: {
-        status: 'ACCEPTED',
-        OR: [{ userId }, { friendId: userId }],
-      },
-    });
-
-    return friendships.map((friendship) =>
-      friendship.userId === userId ? friendship.friendId : friendship.userId,
-    );
-  }
-
+  /**
+   * The post must be visible to the user (same rule as the feeds): group
+   * posts for members only, private accounts for friends, no blocked users,
+   * no moderated posts. Anything else is a 404, so ids cannot be probed.
+   */
   private async assertPostInFeed(userId: number, postId: number) {
-    const post = await this.prisma.post.findUnique({
-      where: { id: postId },
-      select: { id: true, userId: true, user: { select: { isPrivate: true } } },
+    const relations = await getViewerRelations(this.prisma, userId);
+    const post = await this.prisma.post.findFirst({
+      where: { AND: [{ id: postId }, visiblePostWhere(userId, relations)] },
+      select: { id: true, userId: true },
     });
 
     if (!post) {
-      throw new NotFoundException('Post introuvable.');
-    }
-
-    if (post.userId === userId || !post.user.isPrivate) {
-      return post;
-    }
-
-    const friendIds = await this.getAcceptedFriendIds(userId);
-    if (!friendIds.includes(post.userId)) {
       throw new NotFoundException('Post introuvable.');
     }
 
@@ -126,6 +111,10 @@ export class UpVotesService {
   }
 
   async reportPost(userId: number, postId: number) {
+    const visible = await this.assertPostInFeed(userId, postId);
+    if (visible.userId === userId) {
+      throw new BadRequestException('Tu ne peux pas signaler ton propre post.');
+    }
     const post = await this.prisma.post.findUnique({
       where: { id: postId },
       select: { id: true, isGhosted: true },
@@ -138,7 +127,9 @@ export class UpVotesService {
       update: {},
     });
 
-    const reportCount = await this.prisma.postReport.count({ where: { postId } });
+    const reportCount = await this.prisma.postReport.count({
+      where: { postId },
+    });
     if (reportCount >= 5 && !post.isGhosted) {
       await this.prisma.post.update({
         where: { id: postId },
@@ -149,6 +140,10 @@ export class UpVotesService {
       });
     }
 
-    return { reported: true, reportCount, isGhosted: reportCount >= 5 || post.isGhosted };
+    return {
+      reported: true,
+      reportCount,
+      isGhosted: reportCount >= 5 || post.isGhosted,
+    };
   }
 }
