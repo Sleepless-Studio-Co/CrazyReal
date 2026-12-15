@@ -220,11 +220,41 @@ jobs:
       - name: Create .env file
         working-directory: mobile
         run: |
-          echo "API_BASE_URL=${{ secrets.API_URL }}" > .env
+          {
+            echo "API_BASE_URL=${{ secrets.API_URL }}"
+            echo "SHARE_BASE_URL=${{ secrets.SHARE_BASE_URL }}"
+            echo "MAPTILER_KEY=${{ secrets.MAPTILER_KEY }}"
+            echo "GOOGLE_SERVER_CLIENT_ID=${{ secrets.GOOGLE_SERVER_CLIENT_ID }}"
+          } > .env
 
+      # Release signing: the upload key comes from secrets (never committed).
+      # Without them the build falls back to the debug key, as before.
+      - name: Set up release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        working-directory: mobile/android
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "No upload key in secrets: release signed with the debug key."
+            exit 0
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > upload-keystore.jks
+          {
+            echo "storeFile=../upload-keystore.jks"
+            echo "storePassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}"
+            echo "keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}"
+            echo "keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}"
+          } > key.properties
+
+      # The Play Store refuses a second upload with the same versionCode.
       - name: Build APK
         working-directory: mobile
-        run: flutter build apk --release
+        run: flutter build apk --release --build-number=${{ github.run_number }}
+
+      # The Play Store only accepts App Bundles for new apps.
+      - name: Build App Bundle
+        working-directory: mobile
+        run: flutter build appbundle --release --build-number=${{ github.run_number }}
 
       - name: Prepare APK artifact
         run: |
@@ -237,6 +267,14 @@ jobs:
         with:
           name: crazyreal-Android
           path: dist/crazyreal-android.apk
+          if-no-files-found: error
+
+      - name: Upload Android App Bundle
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crazyreal-Android-aab
+          path: mobile/build/app/outputs/bundle/release/app-release.aab
           if-no-files-found: error
 
   # -----------------------------
