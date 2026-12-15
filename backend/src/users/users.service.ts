@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { deleteUploads } from '../media/delete-uploads';
 import { PrismaService } from '../prisma/prisma.service';
 import { StreakService } from '../streak/streak.service';
 import * as bcrypt from 'bcrypt';
@@ -89,7 +90,35 @@ export class UsersService {
     throw new InternalServerErrorException('Database operation failed');
   }
 
+  /**
+   * S7 : « Bob » et « bob », « BOB@x.fr » et « bob@x.fr » sont le même compte.
+   * La contrainte unique de la base est sensible à la casse, d'où ce contrôle.
+   * ponytail: course possible entre ce contrôle et l'insert ; un index unique
+   * sur lower(email)/lower(username) la fermerait.
+   */
+  private async assertAvailable(
+    fields: { email?: string; username?: string },
+    exceptUserId?: number,
+  ) {
+    const notSelf = exceptUserId ? { id: { not: exceptUserId } } : {};
+    if (fields.email) {
+      const taken = await this.prisma.user.findFirst({
+        where: { email: { equals: fields.email, mode: 'insensitive' }, ...notSelf },
+        select: { id: true },
+      });
+      if (taken) throw new ConflictException('mail already in use');
+    }
+    if (fields.username) {
+      const taken = await this.prisma.user.findFirst({
+        where: { username: { equals: fields.username, mode: 'insensitive' }, ...notSelf },
+        select: { id: true },
+      });
+      if (taken) throw new ConflictException('username already in use');
+    }
+  }
+
   async create(email: string, password: string, username: string) {
+    await this.assertAvailable({ email, username });
     try {
       const hashedPassword = await bcrypt.hash(password, 10);
 
@@ -164,8 +193,8 @@ export class UsersService {
 
   async findByUsername(username: string) {
     try {
-      return await this.prisma.user.findUnique({
-        where: { username },
+      return await this.prisma.user.findFirst({
+        where: { username: { equals: username, mode: 'insensitive' } },
         select: { id: true },
       });
     } catch (error) {
@@ -271,8 +300,8 @@ export class UsersService {
 
   async findByEmailWithPassword(email: string) {
     try {
-      return await this.prisma.user.findUnique({
-        where: { email },
+      return await this.prisma.user.findFirst({
+        where: { email: { equals: email.trim(), mode: 'insensitive' } },
         select: {
           id: true,
           email: true,
@@ -387,6 +416,7 @@ export class UsersService {
       emailVerifiedAt?: Date | null;
     },
   ) {
+    await this.assertAvailable(updates, userId);
     try {
       return await this.prisma.user.update({
         where: { id: userId },
@@ -470,9 +500,18 @@ export class UsersService {
 
   async deleteAccount(userId: number) {
     try {
+      // Les fichiers ne suivent pas le CASCADE : on note leurs URLs avant (S2).
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { avatarUrl: true, posts: { select: { photoUrl: true } } },
+      });
       // Dependent rows (posts, messages, participants, friendships, upvotes,
       // refresh tokens) are removed by ON DELETE CASCADE at the DB level.
       await this.prisma.user.delete({ where: { id: userId } });
+      await deleteUploads([
+        user?.avatarUrl,
+        ...(user?.posts ?? []).map((post) => post.photoUrl),
+      ]);
     } catch (error) {
       this.handlePrismaError(error);
     }

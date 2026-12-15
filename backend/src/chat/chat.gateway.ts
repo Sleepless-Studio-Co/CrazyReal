@@ -5,9 +5,10 @@ import { ConfigService } from '@nestjs/config';
 import { Server, Socket } from 'socket.io';
 import { ChatService } from './chat.service';
 import { JWT_CONFIG_KEYS } from '../auth/jwt.config';
-import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import type { ValidatedUser } from '../auth/interfaces/auth-user.interface';
 import { PrismaService } from '../prisma/prisma.service';
+import { authenticateSocket } from '../auth/ws-auth';
+import { signMediaUrls } from '../media/signed-media';
 
 // Les clients mobiles natifs ne sont pas concernés par CORS ; cette restriction
 // protège uniquement les clients web (Flutter Web) du gateway temps réel.
@@ -34,51 +35,27 @@ export class ChatGateway implements OnGatewayConnection {
   server: Server;
 
   async handleConnection(client: Socket) {
-    const token = this.extractToken(client);
-    if (!token) {
-      console.warn(`[ws-auth] Connexion WebSocket ${client.id} refusée : aucun token fourni.`);
-      client.disconnect();
+    const payload = await authenticateSocket(
+      client,
+      this.jwtService,
+      this.configService.getOrThrow<string>(JWT_CONFIG_KEYS.secret),
+    );
+    if (!payload) {
+      console.warn(`[ws-auth] Connexion WebSocket ${client.id} refusée : token absent, invalide ou expiré.`);
       return;
     }
+    const user = { userId: payload.sub, email: payload.email, username: payload.username } satisfies ValidatedUser;
+    client.data.user = user;
 
-    try {
-      const payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
-        secret: this.configService.getOrThrow<string>(JWT_CONFIG_KEYS.secret),
-      });
-      const user = { userId: payload.sub, email: payload.email, username: payload.username } satisfies ValidatedUser;
-      client.data.user = user;
-
-      // Auto-join toutes les conversations de l'utilisateur dès la connexion, pour
-      // qu'il reçoive `newMessage` même sans avoir la conversation ouverte (liste,
-      // badges, notifications). `joinRoom` reste utile pour les conversations créées
-      // après la connexion.
-      const conversationIds = await this.chatService.getConversationIdsForUser(user.userId);
-      for (const id of conversationIds) {
-        client.join(id.toString());
-      }
-      console.log(`[chat] ${user.username} connecté (${client.id}) → ${conversationIds.length} conversations rejointes`);
-    } catch {
-      console.warn(`[ws-auth] Connexion WebSocket ${client.id} refusée : token invalide ou expiré.`);
-      client.disconnect();
+    // Auto-join toutes les conversations de l'utilisateur dès la connexion, pour
+    // qu'il reçoive `newMessage` même sans avoir la conversation ouverte (liste,
+    // badges, notifications). `joinRoom` reste utile pour les conversations créées
+    // après la connexion.
+    const conversationIds = await this.chatService.getConversationIdsForUser(user.userId);
+    for (const id of conversationIds) {
+      client.join(id.toString());
     }
-  }
-
-  private extractToken(client: Socket): string | null {
-    const authHeader = client.handshake.headers?.authorization;
-    if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-      return authHeader.slice(7);
-    }
-
-    const authToken = client.handshake.auth?.token;
-    if (typeof authToken === 'string' && authToken.startsWith('Bearer ')) {
-      return authToken.slice(7);
-    }
-
-    if (typeof authToken === 'string' && authToken.length > 0) {
-      return authToken;
-    }
-
-    return null;
+    console.log(`[chat] ${user.username} connecté (${client.id}) → ${conversationIds.length} conversations rejointes`);
   }
 
   @SubscribeMessage('joinRoom')
@@ -121,6 +98,9 @@ export class ChatGateway implements OnGatewayConnection {
     const user = client.data.user as ValidatedUser | undefined;
     if (!user) return;
 
+    const isParticipant = await this.chatService.isParticipant(conversationId, user.userId);
+    if (!isParticipant) return;
+
     client.to(conversationId.toString()).emit('userStoppedTyping', {
       conversationId,
       userId: user.userId,
@@ -135,18 +115,24 @@ export class ChatGateway implements OnGatewayConnection {
     const userIds = sockets
       .map((socket) => (socket.data.user as ValidatedUser | undefined)?.userId)
       .filter((userId): userId is number => userId !== undefined);
+    // S5 : un membre retiré (ou qui a quitté / bloqué) peut encore avoir un
+    // socket dans la room : on n'envoie qu'aux participants actuels.
     const enabledUsers = await this.prisma.user.findMany({
       where: {
         id: { in: userIds },
         notifyGroupMessages: true,
+        participants: { some: { conversationId } },
       },
       select: { id: true },
     });
     const enabledIds = new Set(enabledUsers.map((user) => user.id));
+    // Les sockets ne passent pas par l'intercepteur HTTP : on signe ici les
+    // URLs /uploads (avatars…) contenues dans le message.
+    const signedMessage = signMediaUrls(message);
     for (const socket of sockets) {
       const userId = (socket.data.user as ValidatedUser | undefined)?.userId;
       if (userId !== undefined && enabledIds.has(userId)) {
-        socket.emit('newMessage', message);
+        socket.emit('newMessage', signedMessage);
       }
     }
   }

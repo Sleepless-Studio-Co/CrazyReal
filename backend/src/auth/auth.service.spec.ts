@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AuthService } from './auth.service';
@@ -34,6 +35,7 @@ describe('AuthService', () => {
     refreshToken: {
       create: jest.fn(),
       findUnique: jest.fn(),
+      findFirst: jest.fn(),
       updateMany: jest.fn(),
     },
   };
@@ -321,6 +323,64 @@ describe('AuthService', () => {
         UnauthorizedException,
       );
       expect(usersServiceMock.findByGoogleId).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('refresh (S8)', () => {
+    const sha256 = (t: string) => createHash('sha256').update(t).digest('hex');
+    const record = (over: object = {}) => ({
+      id: 9,
+      userId: 1,
+      isRevoked: false,
+      expiresAt: new Date(Date.now() + 60_000),
+      user: { id: 1, email: 'a@b.c', username: 'a' },
+      ...over,
+    });
+
+    it('rotates: revokes the used token and returns a new one, stored hashed', async () => {
+      prismaServiceMock.refreshToken.findFirst.mockResolvedValue(record());
+      prismaServiceMock.refreshToken.updateMany.mockResolvedValue({ count: 1 });
+
+      const result = await service.refresh('old');
+
+      expect(prismaServiceMock.refreshToken.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { token: { in: [sha256('old'), 'old'] } },
+        }),
+      );
+      expect(prismaServiceMock.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { id: 9, isRevoked: false },
+        data: { isRevoked: true },
+      });
+      expect(result.refresh_token).toEqual(expect.any(String));
+      expect(result.refresh_token).not.toBe('old');
+      const stored = prismaServiceMock.refreshToken.create.mock.calls[0][0].data.token;
+      expect(stored).toBe(sha256(result.refresh_token));
+    });
+
+    it('revokes every session of the user when a revoked token is reused', async () => {
+      prismaServiceMock.refreshToken.findFirst.mockResolvedValue(
+        record({ isRevoked: true }),
+      );
+
+      await expect(service.refresh('stolen')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(prismaServiceMock.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { userId: 1, isRevoked: false },
+        data: { isRevoked: true },
+      });
+      expect(prismaServiceMock.refreshToken.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses the loser of two concurrent refreshes with the same token', async () => {
+      prismaServiceMock.refreshToken.findFirst.mockResolvedValue(record());
+      prismaServiceMock.refreshToken.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(service.refresh('old')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(prismaServiceMock.refreshToken.create).not.toHaveBeenCalled();
     });
   });
 });

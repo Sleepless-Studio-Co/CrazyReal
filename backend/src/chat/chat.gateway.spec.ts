@@ -2,6 +2,7 @@ import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { ChatGateway } from './chat.gateway';
 import { ChatService } from './chat.service';
+import { extractSocketToken } from '../auth/ws-auth';
 
 describe('ChatGateway', () => {
   let gateway: ChatGateway;
@@ -49,7 +50,7 @@ describe('ChatGateway', () => {
   });
 
   describe('extractToken', () => {
-    const extract = (client: any) => (gateway as any).extractToken(client);
+    const extract = (client: any) => extractSocketToken(client);
 
     it('reads the token from the Authorization header', () => {
       expect(
@@ -170,6 +171,16 @@ describe('ChatGateway', () => {
       await gateway.handleStopTyping(client as any, 10);
       expect(client.to).toHaveBeenCalledWith('10');
     });
+
+    it('ignores stopTyping from a non-member (S12)', async () => {
+      const client = makeClient({
+        data: { user: { userId: 666, username: 'mallory' } },
+      });
+      chatService.isParticipant.mockResolvedValue(false);
+
+      await gateway.handleStopTyping(client as any, 10);
+      expect(client.to).not.toHaveBeenCalled();
+    });
   });
 
   describe('broadcastNewMessage', () => {
@@ -187,7 +198,12 @@ describe('ChatGateway', () => {
 
       expect(server.in).toHaveBeenCalledWith('10');
       expect(prismaService.user.findMany).toHaveBeenCalledWith({
-        where: { id: { in: [7] }, notifyGroupMessages: true },
+        where: {
+          id: { in: [7] },
+          notifyGroupMessages: true,
+          // S5 : seulement les participants actuels de la conversation.
+          participants: { some: { conversationId: 10 } },
+        },
         select: { id: true },
       });
       expect(socket.emit).toHaveBeenCalledWith('newMessage', { id: 5 });

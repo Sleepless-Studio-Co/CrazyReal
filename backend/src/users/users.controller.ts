@@ -12,7 +12,10 @@ import {
   UploadedFile,
   UseGuards,
   UseInterceptors,
+  UnsupportedMediaTypeException,
 } from '@nestjs/common';
+import { randomUUID } from 'crypto';
+import { detectMediaFile } from '../media/file-signature';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { promises as fs } from 'fs';
 import { diskStorage } from 'multer';
@@ -184,9 +187,8 @@ export class UsersController {
       storage: diskStorage({
         destination: './uploads',
         filename: (req, file, callback) => {
-          const uniqueSuffix =
-            Date.now() + '-' + Math.round(Math.random() * 1e9);
-          const ext = extname(file.originalname);
+          const uniqueSuffix = randomUUID();
+          const ext = extname(file.originalname).toLowerCase();
           callback(null, `avatar-${uniqueSuffix}${ext}`);
         },
       }),
@@ -223,6 +225,13 @@ export class UsersController {
   ) {
     if (!file) {
       throw new BadRequestException('Avatar file is required');
+    }
+    // S9 : le contenu doit être une vraie image, pas seulement l'extension.
+    if ((await detectMediaFile(file.path)) !== 'image') {
+      await fs.unlink(file.path).catch(() => undefined);
+      throw new UnsupportedMediaTypeException(
+        'Only JPEG, PNG, WebP, and GIF avatar images are allowed',
+      );
     }
 
     const avatarUrl = `/uploads/${file.filename}`;

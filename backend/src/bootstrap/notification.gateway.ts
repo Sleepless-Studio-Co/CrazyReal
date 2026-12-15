@@ -12,11 +12,13 @@ import { JWT_CONFIG_KEYS } from '../auth/jwt.config';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from './push.service';
+import { authenticateSocket } from '../auth/ws-auth';
+import { corsOrigins } from '../cors';
 import type { NotificationPreference } from './push.service';
 
 @WebSocketGateway({
   namespace: '/notifications',
-  cors: { origin: '*' },
+  cors: { origin: corsOrigins },
 })
 @Injectable()
 export class NotificationGateway
@@ -39,36 +41,18 @@ export class NotificationGateway
   private userSockets: Map<number, string[]> = new Map();
 
   async handleConnection(client: Socket) {
-    const token = this.extractToken(client);
-    if (!token) {
-      client.disconnect();
-      return;
-    }
+    const payload = await authenticateSocket(
+      client,
+      this.jwtService,
+      this.configService.getOrThrow<string>(JWT_CONFIG_KEYS.secret),
+    );
+    if (!payload) return;
+    const userId = payload.sub;
 
-    try {
-      const payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
-        secret: this.configService.getOrThrow<string>(JWT_CONFIG_KEYS.secret),
-      });
-      const userId = payload.sub;
-
-      const sockets = this.userSockets.get(userId) || [];
-      sockets.push(client.id);
-      this.userSockets.set(userId, sockets);
-      console.log(`[notif] User ${userId} connected (${client.id})`);
-    } catch {
-      client.disconnect();
-    }
-  }
-
-  private extractToken(client: Socket): string | null {
-    const authToken = client.handshake.auth?.token;
-    if (typeof authToken === 'string' && authToken.startsWith('Bearer ')) {
-      return authToken.slice(7);
-    }
-    if (typeof authToken === 'string' && authToken.length > 0) {
-      return authToken;
-    }
-    return null;
+    const sockets = this.userSockets.get(userId) || [];
+    sockets.push(client.id);
+    this.userSockets.set(userId, sockets);
+    console.log(`[notif] User ${userId} connected (${client.id})`);
   }
 
   handleDisconnect(client: Socket) {

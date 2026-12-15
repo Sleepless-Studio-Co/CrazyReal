@@ -7,7 +7,7 @@ describe('UpVotesService', () => {
   let service: UpVotesService;
   let prismaService: {
     friendship: { findMany: jest.Mock };
-    post: { findUnique: jest.Mock };
+    post: { findUnique: jest.Mock; findFirst: jest.Mock };
     upVote: { create: jest.Mock; findUnique: jest.Mock; delete: jest.Mock };
     postReaction: { deleteMany: jest.Mock; create: jest.Mock };
     $transaction: jest.Mock;
@@ -32,8 +32,8 @@ describe('UpVotesService', () => {
 
   beforeEach(async () => {
     prismaService = {
-      friendship: { findMany: jest.fn() },
-      post: { findUnique: jest.fn() },
+      friendship: { findMany: jest.fn().mockResolvedValue([]) },
+      post: { findUnique: jest.fn(), findFirst: jest.fn() },
       upVote: { create: jest.fn(), findUnique: jest.fn(), delete: jest.fn() },
       postReaction: { deleteMany: jest.fn(), create: jest.fn() },
       $transaction: jest.fn(),
@@ -49,54 +49,31 @@ describe('UpVotesService', () => {
     service = module.get<UpVotesService>(UpVotesService);
   });
 
-  const ownPostAccess = () =>
-    prismaService.post.findUnique
-      .mockResolvedValueOnce({ id: 1, userId: 1, user: { isPrivate: false } })
-      .mockResolvedValueOnce(rawPost);
+  const ownPostAccess = () => {
+    prismaService.post.findFirst.mockResolvedValueOnce({
+      id: 1,
+      isGhosted: false,
+    });
+    prismaService.post.findUnique.mockResolvedValueOnce(rawPost);
+  };
 
   describe('assertPostInFeed', () => {
-    it('throws NotFoundException when the post does not exist', async () => {
-      prismaService.post.findUnique.mockResolvedValueOnce(null);
+    it('throws NotFoundException when the post is missing or not visible', async () => {
+      prismaService.post.findFirst.mockResolvedValueOnce(null);
       await expect(service.upvote(1, 999)).rejects.toBeInstanceOf(
         NotFoundException,
       );
+      expect(prismaService.upVote.create).not.toHaveBeenCalled();
     });
 
-    it('allows upvoting an own private post', async () => {
-      prismaService.post.findUnique
-        .mockResolvedValueOnce({ id: 1, userId: 1, user: { isPrivate: true } })
-        .mockResolvedValueOnce(rawPost);
+    it('looks the post up through the shared visibility rule', async () => {
+      ownPostAccess();
       prismaService.upVote.create.mockResolvedValue({});
 
       await expect(service.upvote(1, 1)).resolves.toEqual(formattedPost);
-      expect(prismaService.upVote.create).toHaveBeenCalledWith({
-        data: { userId: 1, postId: 1 },
-      });
-    });
-
-    it('throws NotFoundException for a private post from a non-friend', async () => {
-      prismaService.post.findUnique.mockResolvedValueOnce({
-        id: 1,
-        userId: 2,
-        user: { isPrivate: true },
-      });
-      prismaService.friendship.findMany.mockResolvedValue([]);
-
-      await expect(service.upvote(1, 1)).rejects.toBeInstanceOf(
-        NotFoundException,
-      );
-    });
-
-    it('allows upvoting a private post from an accepted friend', async () => {
-      prismaService.post.findUnique
-        .mockResolvedValueOnce({ id: 1, userId: 2, user: { isPrivate: true } })
-        .mockResolvedValueOnce(rawPost);
-      prismaService.friendship.findMany.mockResolvedValue([
-        { userId: 1, friendId: 2, status: 'ACCEPTED' },
-      ]);
-      prismaService.upVote.create.mockResolvedValue({});
-
-      await expect(service.upvote(1, 1)).resolves.toEqual(formattedPost);
+      const where = prismaService.post.findFirst.mock.calls[0][0].where;
+      expect(where.id).toBe(1);
+      expect(where.OR).toEqual(expect.arrayContaining([{ userId: 1 }]));
     });
   });
 
@@ -126,10 +103,9 @@ describe('UpVotesService', () => {
 
   describe('removeUpvote', () => {
     it('throws BadRequestException when the user has not upvoted', async () => {
-      prismaService.post.findUnique.mockResolvedValueOnce({
+      prismaService.post.findFirst.mockResolvedValueOnce({
         id: 1,
-        userId: 1,
-        user: { isPrivate: false },
+        isGhosted: false,
       });
       prismaService.upVote.findUnique.mockResolvedValue(null);
 
@@ -139,9 +115,7 @@ describe('UpVotesService', () => {
     });
 
     it('deletes the upvote and returns the formatted post', async () => {
-      prismaService.post.findUnique
-        .mockResolvedValueOnce({ id: 1, userId: 1, user: { isPrivate: false } })
-        .mockResolvedValueOnce(rawPost);
+      ownPostAccess();
       prismaService.upVote.findUnique.mockResolvedValue({ id: 5 });
       prismaService.upVote.delete.mockResolvedValue({});
 

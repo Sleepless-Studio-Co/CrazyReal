@@ -1,3 +1,4 @@
+import { deleteUploads } from '../media/delete-uploads';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   Injectable,
@@ -501,10 +502,15 @@ export class ChatService {
 
     // Post -> Challenge n'a pas de cascade : on retire les publications du défi
     // avec lui (les upvotes suivent par cascade).
+    const posts = await this.prisma.post.findMany({
+      where: { challengeId },
+      select: { photoUrl: true },
+    });
     await this.prisma.$transaction(async (tx) => {
       await tx.post.deleteMany({ where: { challengeId } });
       await tx.challenge.delete({ where: { id: challengeId } });
     });
+    await deleteUploads(posts.map((post) => post.photoUrl));
 
     return { success: true };
   }

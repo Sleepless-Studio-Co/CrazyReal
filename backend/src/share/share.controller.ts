@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { postInclude } from '../posts/post.utils';
+import { visiblePostWhere } from '../posts/post-visibility';
 import type { ValidatedUser } from '../auth/interfaces/auth-user.interface';
 
 const SHARE_LINK_TTL_DAYS = 30;
@@ -33,9 +34,19 @@ export class ShareController {
     const post = await this.prisma.post.findFirst({
       where: {
         id: postId,
-        OR: [
-          { userId: user.userId },
-          { challenge: { conversationId: null } },
+        AND: [
+          await visiblePostWhere(this.prisma, user.userId),
+          // Lien public : jamais un post de groupe ni celui d'un compte privé,
+          // sauf si c'est l'auteur qui partage (S3).
+          {
+            OR: [
+              { userId: user.userId },
+              {
+                challenge: { conversationId: null },
+                user: { isPrivate: false },
+              },
+            ],
+          },
         ],
       },
       select: { id: true },
@@ -58,7 +69,11 @@ export class ShareController {
   @Get(':token/feed')
   async getGuestFeed(@Param('token') token: string) {
     const share = await this.prisma.shareLink.findFirst({
-      where: { token, expiresAt: { gt: new Date() } },
+      where: {
+        token,
+        expiresAt: { gt: new Date() },
+        post: { isGhosted: false, moderationStatus: { not: 'REMOVED' } },
+      },
       include: {
         post: {
           include: postInclude,
@@ -73,6 +88,9 @@ export class ShareController {
       where: {
         challenge: { conversationId: null },
         id: { not: share.postId },
+        user: { isPrivate: false },
+        isGhosted: false,
+        moderationStatus: { not: 'REMOVED' },
       },
       orderBy: { createdAt: 'desc' },
       take: 1,

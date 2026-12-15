@@ -23,7 +23,7 @@ class FriendService {
 
   Future<void> sendRequest(String username) async {
     final response = await http.post(
-      Uri.parse('$baseUrl/request/$username'),
+      Uri.parse('$baseUrl/request/${Uri.encodeComponent(username)}'),
       headers: await _headers(),
     );
 

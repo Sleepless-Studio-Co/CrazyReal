@@ -419,10 +419,10 @@ describe('FriendsService', () => {
       );
     });
 
-    it('should return the other user of each friendship without the password', async () => {
-      const alice = { id: 1, username: 'alice', password: 'hash-a' };
-      const bob = { id: 2, username: 'bob', password: 'hash-b' };
-      const carol = { id: 3, username: 'carol', password: 'hash-c' };
+    it('should return the other user, with public fields only (S6)', async () => {
+      const alice = { id: 1, username: 'alice' };
+      const bob = { id: 2, username: 'bob' };
+      const carol = { id: 3, username: 'carol' };
       prismaService.friendship.findMany.mockResolvedValue([
         { userId: 1, friendId: 2, requester: alice, receiver: bob },
         { userId: 3, friendId: 1, requester: carol, receiver: alice },
@@ -430,10 +430,12 @@ describe('FriendsService', () => {
 
       const friends = await service.getFriends(1);
 
-      expect(friends).toEqual([
-        { id: 2, username: 'bob' },
-        { id: 3, username: 'carol' },
-      ]);
+      expect(friends).toEqual([bob, carol]);
+      expect(prismaService.friendship.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          include: { requester: { select: { id: true, username: true, avatarUrl: true, avatarKey: true } }, receiver: { select: { id: true, username: true, avatarUrl: true, avatarKey: true } } },
+        }),
+      );
     });
   });
 
@@ -448,10 +450,10 @@ describe('FriendsService', () => {
       );
     });
 
-    it('should expose requestId and the requester without the password', async () => {
+    it('should expose requestId and the requester public fields only (S6)', async () => {
       const createdAt = new Date('2026-01-01');
       prismaService.friendship.findMany.mockResolvedValue([
-        { id: 4, createdAt, requester: { id: 1, username: 'alice', password: 'hash' } },
+        { id: 4, createdAt, requester: { id: 1, username: 'alice' } },
       ]);
 
       const requests = await service.getPendingRequests(2);
@@ -459,6 +461,9 @@ describe('FriendsService', () => {
       expect(requests).toEqual([
         { requestId: 4, requester: { id: 1, username: 'alice' }, createdAt },
       ]);
+      expect(prismaService.friendship.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ include: { requester: { select: { id: true, username: true, avatarUrl: true, avatarKey: true } } } }),
+      );
     });
   });
 });

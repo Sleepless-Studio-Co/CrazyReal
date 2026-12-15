@@ -8,7 +8,18 @@ import { ConfigService } from '@nestjs/config';
 import { UsersService } from '../users/users.service';
 import { PrismaService } from '../prisma/prisma.service';
 import * as bcrypt from 'bcrypt';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
+
+// S8 : la base ne stocke que le SHA-256 du refresh token. Une fuite de la base
+// ne donne donc plus accès aux sessions.
+const hashToken = (token: string) =>
+  createHash('sha256').update(token).digest('hex');
+// ponytail: les tokens créés avant le hachage sont stockés en clair ; on les
+// accepte encore une fois (puis ils sont remplacés par rotation). Retirer ce
+// repli après JWT_REFRESH_EXPIRATION (30 j) suivant le déploiement.
+const tokenLookup = (token: string) => ({
+  token: { in: [hashToken(token), token] },
+});
 import { JwtPayload } from './interfaces/jwt-payload.interface';
 import { AuthUser, AuthUserWithPassword } from './interfaces/auth-user.interface';
 import { EmailVerificationService } from './email-verification.service';
@@ -49,7 +60,7 @@ export class AuthService {
 
     await this.prisma.refreshToken.create({
       data: {
-        token,
+        token: hashToken(token),
         userId,
         expiresAt,
       },
@@ -212,13 +223,26 @@ export class AuthService {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
   }
 
+  /**
+   * S8 : rotation. Chaque refresh révoque le token utilisé et en renvoie un
+   * nouveau. Si un token déjà révoqué revient, quelqu'un l'a volé (ou le
+   * client l'a rejoué) : toutes les sessions de l'utilisateur sont révoquées.
+   */
   async refresh(refreshToken: string) {
-    const tokenRecord = await this.prisma.refreshToken.findUnique({
-      where: { token: refreshToken },
+    const tokenRecord = await this.prisma.refreshToken.findFirst({
+      where: tokenLookup(refreshToken),
       include: { user: true },
     });
 
-    if (!tokenRecord || tokenRecord.isRevoked) {
+    if (!tokenRecord) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    if (tokenRecord.isRevoked) {
+      await this.prisma.refreshToken.updateMany({
+        where: { userId: tokenRecord.userId, isRevoked: false },
+        data: { isRevoked: true },
+      });
       throw new UnauthorizedException('Invalid refresh token');
     }
 
@@ -226,16 +250,25 @@ export class AuthService {
       throw new UnauthorizedException('Refresh token expired');
     }
 
-    const accessToken = this.generateAccessToken(tokenRecord.user);
+    // Révocation atomique : deux refresh simultanés avec le même token ne
+    // peuvent pas obtenir chacun une nouvelle session.
+    const { count } = await this.prisma.refreshToken.updateMany({
+      where: { id: tokenRecord.id, isRevoked: false },
+      data: { isRevoked: true },
+    });
+    if (count === 0) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
 
     return {
-      access_token: accessToken,
+      access_token: this.generateAccessToken(tokenRecord.user),
+      refresh_token: await this.generateRefreshToken(tokenRecord.userId),
     };
   }
 
   async revokeRefreshToken(token: string) {
     await this.prisma.refreshToken.updateMany({
-      where: { token },
+      where: tokenLookup(token),
       data: { isRevoked: true },
     });
   }
