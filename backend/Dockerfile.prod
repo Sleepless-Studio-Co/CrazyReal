@@ -1,0 +1,27 @@
+# Image de production : build, puis image légère sans outils de dev.
+#   docker compose -f docker-compose.prod.yml up -d --build
+FROM node:20-alpine AS build
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY prisma ./prisma
+RUN npx prisma generate
+COPY tsconfig*.json nest-cli.json ./
+COPY src ./src
+RUN npm run build
+
+FROM node:20-alpine
+RUN apk add --no-cache ffmpeg
+WORKDIR /app
+ENV NODE_ENV=production
+COPY package*.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+COPY prisma ./prisma
+RUN npx prisma generate
+COPY --from=build /app/dist ./dist
+# Dossier des médias : monter un volume dessus (voir docker-compose.prod.yml).
+RUN mkdir -p /app/uploads && chown node:node /app/uploads
+USER node
+EXPOSE 3000
+# Migrations versionnées (jamais `db push --accept-data-loss` en prod).
+CMD ["sh", "-c", "npx prisma migrate deploy && node dist/main"]

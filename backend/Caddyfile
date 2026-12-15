@@ -1,0 +1,5 @@
+# HTTPS automatique (Let's Encrypt) pour l'API ; API_DOMAIN vient du .env.
+{$API_DOMAIN} {
+	encode gzip
+	reverse_proxy api:3000
+}
