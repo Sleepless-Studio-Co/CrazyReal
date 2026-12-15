@@ -8,6 +8,7 @@ import '../main.dart';
 import '../utils/challenge_locale.dart';
 import '../utils/media_url.dart';
 import 'notification_service.dart';
+import 'socket_auth.dart';
 
 class GlobalNotificationService {
   GlobalNotificationService._internal();
@@ -17,6 +18,7 @@ class GlobalNotificationService {
 
   final AuthService _authService = AuthService();
   io.Socket? _socket;
+  ServerDisconnectReconnector? _reconnector;
   void Function(String? reason)? _onUserBanned;
 
   void setUserBannedHandler(void Function(String? reason) handler) {
@@ -29,16 +31,17 @@ class GlobalNotificationService {
     final token = await _authService.getAccessToken();
     if (token == null) return;
 
-    // Use a decoded token to get userId if possible, or just send token
-    // For this implementation, we'll assume the backend gets the user from the token.
+    // The server reads the user from the token, sent fresh on each
+    // handshake, and closes the socket when the token expires.
     _socket = io.io(
       '$apiBaseUrl/notifications',
-      io.OptionBuilder()
-          .setTransports(['websocket'])
-          .setAuth({'token': token})
+      authenticatedSocketOptions(_authService)
+          .enableReconnection()
           .disableAutoConnect()
           .build(),
     );
+    _reconnector =
+        ServerDisconnectReconnector(_socket!, _authService, 'notif-socket');
 
     _socket!.onConnect((_) => debugPrint('[notif-socket] connected'));
 
@@ -129,6 +132,8 @@ class GlobalNotificationService {
   }
 
   void disconnect() {
+    _reconnector?.cancel();
+    _reconnector = null;
     _socket?.dispose();
     _socket = null;
   }

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import '../auth/auth_service.dart';
 import 'notification_service.dart';
+import 'socket_auth.dart';
 import '../utils/media_url.dart';
 
 /// Socket temps réel unique et persistant pour tout le chat.
@@ -24,6 +25,7 @@ class ChatSocketService {
   final AuthService _authService = AuthService();
 
   io.Socket? _socket;
+  ServerDisconnectReconnector? _reconnector;
   bool _connecting = false;
 
   final _messageController = StreamController<Map<String, dynamic>>.broadcast();
@@ -56,11 +58,11 @@ class ChatSocketService {
 
     // websocket-only : la bascule polling→websocket provoquait des coupures
     // (mêmes réglages que le socket du feed, qui est stable).
+    // Le token est relu (et rafraîchi si besoin) à chaque handshake : le
+    // serveur coupe le socket quand le token expire.
     final socket = io.io(
       '$apiBaseUrl/chat',
-      io.OptionBuilder()
-          .setTransports(['websocket'])
-          .setAuth({'token': token})
+      authenticatedSocketOptions(_authService)
           .enableReconnection()
           .setReconnectionDelay(1000)
           .setReconnectionAttempts(999)
@@ -68,6 +70,7 @@ class ChatSocketService {
           .build(),
     );
     _socket = socket;
+    _reconnector = ServerDisconnectReconnector(socket, _authService, 'chat-socket');
 
     socket.onConnect((_) {
       debugPrint('[chat-socket] connecté id=${socket.id}');
@@ -140,6 +143,8 @@ class ChatSocketService {
 
   /// Ferme la connexion (à appeler au logout).
   void disconnect() {
+    _reconnector?.cancel();
+    _reconnector = null;
     _socket?.dispose();
     _socket = null;
     _connecting = false;
