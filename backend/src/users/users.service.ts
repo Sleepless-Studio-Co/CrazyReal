@@ -89,8 +89,43 @@ export class UsersService {
     throw new InternalServerErrorException('Database operation failed');
   }
 
+  /**
+   * Emails and usernames are unique regardless of case: `Bob` and `bob`, or
+   * `BOB@x.fr` and `bob@x.fr`, used to be two different accounts.
+   */
+  private async assertIdentityAvailable(
+    identity: { email?: string; username?: string },
+    exceptUserId?: number,
+  ) {
+    const or: Prisma.UserWhereInput[] = [];
+    if (identity.email) {
+      or.push({ email: { equals: identity.email, mode: 'insensitive' } });
+    }
+    if (identity.username) {
+      or.push({ username: { equals: identity.username, mode: 'insensitive' } });
+    }
+    if (or.length === 0) return;
+
+    const clash = await this.prisma.user.findFirst({
+      where: {
+        OR: or,
+        ...(exceptUserId !== undefined ? { NOT: { id: exceptUserId } } : {}),
+      },
+      select: { email: true, username: true },
+    });
+    if (!clash) return;
+    if (
+      identity.email &&
+      clash.email.toLowerCase() === identity.email.toLowerCase()
+    ) {
+      throw new ConflictException('mail already in use');
+    }
+    throw new ConflictException('username already in use');
+  }
+
   async create(email: string, password: string, username: string) {
     try {
+      await this.assertIdentityAvailable({ email, username });
       const hashedPassword = await bcrypt.hash(password, 10);
 
       return await this.prisma.user.create({
@@ -164,8 +199,8 @@ export class UsersService {
 
   async findByUsername(username: string) {
     try {
-      return await this.prisma.user.findUnique({
-        where: { username },
+      return await this.prisma.user.findFirst({
+        where: { username: { equals: username, mode: 'insensitive' } },
         select: { id: true },
       });
     } catch (error) {
@@ -175,11 +210,12 @@ export class UsersService {
 
   /** Builds a unique username close to [base] by appending a numeric suffix. */
   async generateUniqueUsername(base: string): Promise<string> {
-    const sanitized =
-      base
-        .toLowerCase()
-        .replace(/[^a-z0-9_.]/g, '')
-        .slice(0, 20) || 'user';
+    const cleaned = base
+      .toLowerCase()
+      .replace(/[^a-z0-9_.]/g, '')
+      .slice(0, 20);
+    // Same rule as registration: at least 3 characters.
+    const sanitized = cleaned.length === 0 ? 'user' : cleaned.padEnd(3, '_');
 
     let candidate = sanitized;
     let suffix = 1;
@@ -271,8 +307,16 @@ export class UsersService {
 
   async findByEmailWithPassword(email: string) {
     try {
-      return await this.prisma.user.findUnique({
+      // Exact match first (older accounts may differ only by case), then a
+      // case-insensitive lookup so `Bob@X.fr` can log into `bob@x.fr`.
+      const exact = await this.prisma.user.findUnique({
         where: { email },
+        select: { id: true },
+      });
+      return await this.prisma.user.findFirst({
+        where: exact
+          ? { id: exact.id }
+          : { email: { equals: email, mode: 'insensitive' } },
         select: {
           id: true,
           email: true,
@@ -388,6 +432,10 @@ export class UsersService {
     },
   ) {
     try {
+      await this.assertIdentityAvailable(
+        { email: updates.email, username: updates.username },
+        userId,
+      );
       return await this.prisma.user.update({
         where: { id: userId },
         data: updates,
