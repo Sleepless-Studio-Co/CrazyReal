@@ -28,7 +28,7 @@ import {
 import { PrismaService } from './prisma/prisma.service';
 import { diskStorage } from 'multer';
 import { extname } from 'path';
-import { readdirSync, promises as fs } from 'fs';
+import { promises as fs } from 'fs';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { join } from 'path';
@@ -41,6 +41,10 @@ import {
   formatPostWithUpvotes,
   postIncludeWithUpvotes,
 } from './posts/post.utils';
+import {
+  getViewerRelations,
+  visiblePostWhere,
+} from './posts/post-visibility';
 
 const execFileAsync = promisify(execFile);
 
@@ -61,34 +65,6 @@ export class AppController {
     private readonly prisma: PrismaService,
     private readonly feedGateway: FeedGateway,
   ) {}
-
-  private async getAcceptedFriendIds(userId: number): Promise<number[]> {
-    const friendships = await this.prisma.friendship.findMany({
-      where: {
-        status: 'ACCEPTED',
-        OR: [{ userId }, { friendId: userId }],
-      },
-    });
-
-    return friendships.map((friendship) =>
-      friendship.userId === userId ? friendship.friendId : friendship.userId,
-    );
-  }
-
-  private async getBlockedUserIds(userId: number): Promise<number[]> {
-    const blocked = (await this.prisma.friendship.findMany({
-      where: {
-        status: 'BLOCKED',
-        OR: [{ userId }, { friendId: userId }],
-      },
-    })) ?? [];
-
-    return blocked
-      .filter((relation) => relation.status === 'BLOCKED')
-      .map((relation) =>
-      relation.userId === userId ? relation.friendId : relation.userId,
-      );
-  }
 
   private isChallengeActiveNow(
     challenge: {
@@ -597,11 +573,7 @@ export class AppController {
     @Query('challengeId') challengeIdRaw?: string,
     @Query('scope') scope?: string,
   ) {
-    const [friendIds, blockedUserIds] = await Promise.all([
-      this.getAcceptedFriendIds(user.userId),
-      this.getBlockedUserIds(user.userId),
-    ]);
-    const feedUserIds = [...new Set([...friendIds, user.userId])];
+    const relations = await getViewerRelations(this.prisma, user.userId);
 
     const now = new Date();
     const activeChallenges = await this.getActiveGlobalChallenges(now);
@@ -649,34 +621,18 @@ export class AppController {
       challengeIds = [challengeId];
     }
 
-const authorFilters = blockedUserIds.length === 0
-  ? [
-      { userId: { in: [...new Set([...friendIds, user.userId])] } },
-      { user: { isPrivate: false } },
-    ]
-  : [
-      {
-        userId: {
-          in: [...new Set([...friendIds, user.userId])].filter(
-            (id) => !blockedUserIds.includes(id),
-          ),
-        },
+    const posts = await this.prisma.post.findMany({
+      where: {
+        AND: [
+          visiblePostWhere(user.userId, relations),
+          { challengeId: { in: challengeIds } },
+        ],
       },
-      { user: { isPrivate: false, id: { notIn: blockedUserIds } } },
-    ];
-
-const posts = await this.prisma.post.findMany({
-  where: {
-    isGhosted: false,
-    moderationStatus: { not: 'REMOVED' },
-    OR: authorFilters,
-    challengeId: { in: challengeIds },
-  },
-  orderBy: {
-    createdAt: 'desc',
-  },
-  include: postIncludeWithUpvotes(user.userId),
-});
+      orderBy: {
+        createdAt: 'desc',
+      },
+      include: postIncludeWithUpvotes(user.userId),
+    });
 
     return posts.map((post) => formatPostWithUpvotes(post, user.userId));
   }
@@ -716,40 +672,28 @@ const posts = await this.prisma.post.findMany({
       .filter((challenge) => !this.isChallengeActiveNow(challenge, now))
       .map((challenge) => challenge.id);
 
-    const [friendIds, blockedUserIds] = await Promise.all([
-      this.getAcceptedFriendIds(user.userId),
-      this.getBlockedUserIds(user.userId),
-    ]);
-
-    const authorFilters = blockedUserIds.length === 0
-      ? [
-          { userId: { in: [...new Set([...friendIds, user.userId])] } },
-          { user: { isPrivate: false } },
-        ]
-      : [
-          {
-            userId: {
-              in: [...new Set([...friendIds, user.userId])].filter(
-                (id) => !blockedUserIds.includes(id),
-              ),
-            },
-          },
-          { user: { isPrivate: false, id: { notIn: blockedUserIds } } },
-        ];
+    const relations = await getViewerRelations(this.prisma, user.userId);
 
     const posts = await this.prisma.post.findMany({
       where: {
-        // Même règle de visibilité que le feed : publics, amis et soi-même.
-        OR: authorFilters,
-        challengeId: { in: completedChallengeIds },
-        upVotes: { some: {} },
-        ...(since ? { createdAt: { gte: since } } : {}),
+        // Même règle de visibilité que le feed (publics, amis, soi-même ;
+        // ni posts modérés, ni utilisateurs bloqués).
+        AND: [
+          visiblePostWhere(user.userId, relations),
+          {
+            challengeId: { in: completedChallengeIds },
+            upVotes: { some: {} },
+            ...(since ? { createdAt: { gte: since } } : {}),
+          },
+        ],
       },
       orderBy: [{ upVotes: { _count: 'desc' } }, { createdAt: 'desc' }],
       take: 50,
       include: postIncludeWithUpvotes(user.userId),
     });
 
-    return posts.map(formatPostWithUpvotes);
+    // Ne pas passer formatPostWithUpvotes directement à map : il recevrait
+    // l'index du tableau comme userId (reactedByMe faux).
+    return posts.map((post) => formatPostWithUpvotes(post, user.userId));
   }
 }

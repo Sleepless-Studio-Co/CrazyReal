@@ -8,6 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { visiblePostWhere } from './posts/post-visibility';
 
 describe('AppController', () => {
   let appController: AppController;
@@ -264,7 +265,7 @@ describe('AppController', () => {
   });
 
   describe('getPosts', () => {
-    it('uses public, accepted-friend, and own authors in the feed filter', async () => {
+    it('applies the shared post visibility rule to the feed', async () => {
       prismaService.challenge.findMany.mockResolvedValue([]);
       prismaService.friendship.findMany.mockResolvedValue([
         { userId: 10, friendId: 20, status: 'ACCEPTED' },
@@ -278,12 +279,9 @@ describe('AppController', () => {
         username: 'user',
       });
 
-      expect(prismaService.post.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            OR: [{ userId: { in: [20, 10] } }, { user: { isPrivate: false } }],
-          }),
-        }),
+      const query = prismaService.post.findMany.mock.calls[0][0] as any;
+      expect(query.where.AND[0]).toEqual(
+        visiblePostWhere(10, { friendIds: [20], blockedIds: [] }),
       );
     });
   });
@@ -310,13 +308,12 @@ describe('AppController', () => {
         where: expect.objectContaining({ conversationId: null }),
       });
       const query = prismaService.post.findMany.mock.calls[0][0] as any;
-      expect(query.where.challengeId).toEqual({ in: [1] });
-      expect(query.where.OR).toEqual([
-        { userId: { in: [20, 10] } },
-        { user: { isPrivate: false } },
-      ]);
-      expect(query.where.upVotes).toEqual({ some: {} });
-      expect(query.where.createdAt).toBeUndefined();
+      expect(query.where.AND[0]).toEqual(
+        visiblePostWhere(10, { friendIds: [20], blockedIds: [] }),
+      );
+      expect(query.where.AND[1].challengeId).toEqual({ in: [1] });
+      expect(query.where.AND[1].upVotes).toEqual({ some: {} });
+      expect(query.where.AND[1].createdAt).toBeUndefined();
       expect(query.orderBy[0]).toEqual({ upVotes: { _count: 'desc' } });
     });
 
@@ -329,7 +326,7 @@ describe('AppController', () => {
       await appController.getTopPosts(user, 'week');
 
       const query = prismaService.post.findMany.mock.calls[0][0] as any;
-      const since = query.where.createdAt.gte.getTime();
+      const since = query.where.AND[1].createdAt.gte.getTime();
       expect(before - since).toBeGreaterThanOrEqual(7 * 24 * 3600 * 1000 - 1000);
       expect(before - since).toBeLessThanOrEqual(7 * 24 * 3600 * 1000 + 1000);
     });
