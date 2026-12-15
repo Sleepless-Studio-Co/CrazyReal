@@ -715,4 +715,25 @@ export class AppController {
     // l'index du tableau comme userId (reactedByMe faux).
     return posts.map((post) => formatPostWithUpvotes(post, user.userId));
   }
+
+  @Delete('posts/:id')
+  @ApiOperation({ summary: 'Supprimer un de ses propres posts' })
+  @ApiResponse({ status: 200, description: 'Post supprimé' })
+  async deleteOwnPost(
+    @CurrentUser() user: ValidatedUser,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    const post = await this.prisma.post.findUnique({
+      where: { id },
+      select: { id: true, userId: true, photoUrl: true },
+    });
+    if (!post || post.userId !== user.userId) {
+      throw new NotFoundException('Post introuvable.');
+    }
+
+    // Upvotes, réactions, signalements et liens de partage suivent par cascade.
+    await this.prisma.post.delete({ where: { id } });
+    await deleteUploadedFiles([post.photoUrl]);
+    return { deleted: true };
+  }
 }
