@@ -97,6 +97,7 @@ model Post {
   @@unique([userId, challengeId])
   @@index([userId, createdAt])
   @@index([userId, challengeId])
+  @@index([challengeId, createdAt])
 }
 
 model PostReport {
@@ -146,6 +147,7 @@ model UpVote {
   post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
 
   @@unique([userId, postId])
+  @@index([postId])
 }
 
 model PostReaction {
@@ -237,12 +239,18 @@ model EmailVerificationToken {
 
 model RefreshToken {
   id        Int      @id @default(autoincrement())
+  // SHA-256 (hex) of the token handed to the client; never the token itself.
+  // Rows created before hashing hold the raw token until their next refresh.
   token     String   @unique
   userId    Int
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   expiresAt DateTime
   createdAt DateTime @default(now())
   isRevoked Boolean  @default(false)
+  // Set when the token is rotated or revoked; used to detect reuse.
+  revokedAt DateTime?
+
+  @@index([userId])
 }
 
 model Friendship {
@@ -257,6 +265,7 @@ model Friendship {
   receiver  User @relation("ReceivedRequests", fields: [friendId], references: [id], onDelete: Cascade)
 
   @@unique([userId, friendId])
+  @@index([friendId])
 }
 
 model Conversation {
@@ -264,6 +273,8 @@ model Conversation {
   isGroup   Boolean  @default(false)
   name      String?
   createdAt DateTime @default(now())
+  // Date du dernier message, pour trier la liste des conversations.
+  lastMessageAt DateTime?
 
   messages     Message[]
   participants Participant[]
@@ -281,6 +292,7 @@ model Participant {
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@unique([userId, conversationId])
+  @@index([conversationId])
 }
 
 model Message {
