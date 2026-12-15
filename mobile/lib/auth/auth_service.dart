@@ -10,6 +10,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/api_exception.dart';
 import '../locale_notifier.dart';
 
+/// How a call to `/auth/refresh` ended.
+enum RefreshOutcome {
+  /// New tokens saved.
+  refreshed,
+
+  /// The server refused the refresh token: the session is over.
+  rejected,
+
+  /// Network or server error: the session may still be valid, retry later.
+  unavailable,
+}
+
 class AuthService {
   static const String _accessTokenKey = 'access_token';
   static const String _refreshTokenKey = 'refresh_token';
@@ -17,6 +29,14 @@ class AuthService {
 
   /// Google Sign-In must be initialized exactly once per process.
   static bool _googleInitialized = false;
+
+  /// The server rotates the refresh token on each use: two refreshes sent at
+  /// once with the same token would make the second one fail. Every
+  /// AuthService instance shares this in-flight refresh.
+  static Future<RefreshOutcome>? _refreshInFlight;
+
+  /// An access token this close to its expiry is refreshed before use.
+  static const Duration _expiryMargin = Duration(seconds: 30);
 
   final http.Client _client;
   final FlutterSecureStorage _secureStorage;
@@ -137,7 +157,9 @@ class AuthService {
 
   Future<void> logout() async {
     final refreshToken = await getRefreshToken();
-    final accessToken = await getAccessToken();
+    // Read as stored: a refresh here would rotate the refresh token, and the
+    // one revoked below would no longer be the live one.
+    final accessToken = await _secureStorage.read(key: _accessTokenKey);
     if (refreshToken != null) {
       try {
         await _client.post(
@@ -172,9 +194,16 @@ class AuthService {
     }
   }
 
+  /// Returns the stored access token, refreshed first when it is about to
+  /// expire (or missing, with [refreshIfNeeded]). If the refresh cannot reach
+  /// the server, the stored token is returned as is.
   Future<String?> getAccessToken({bool refreshIfNeeded = false}) async {
     final currentToken = await _secureStorage.read(key: _accessTokenKey);
-    if (!refreshIfNeeded || (currentToken != null && currentToken.isNotEmpty)) {
+    final hasToken = currentToken != null && currentToken.isNotEmpty;
+    final needsRefresh = hasToken
+        ? _expiresWithin(currentToken, _expiryMargin)
+        : refreshIfNeeded;
+    if (!needsRefresh) {
       return currentToken;
     }
 
@@ -183,7 +212,14 @@ class AuthService {
       return currentToken;
     }
 
-    return _refreshAccessToken(refreshToken);
+    final outcome = await refreshSession();
+    if (outcome == RefreshOutcome.refreshed) {
+      return _secureStorage.read(key: _accessTokenKey);
+    }
+    if (outcome == RefreshOutcome.rejected) {
+      return null;
+    }
+    return currentToken;
   }
 
   /// Signs the current Google account out of the SDK, if it was initialized.
@@ -219,19 +255,19 @@ class AuthService {
     return token != null && token.isNotEmpty;
   }
 
+  /// Refreshes the session at startup or after a 401.
+  ///
+  /// Only a refusal from the server ends the session. A network error (no
+  /// signal, server restarting) keeps the stored tokens so the user is not
+  /// logged out for being offline.
   Future<bool> restoreSession() async {
     final refreshToken = await _secureStorage.read(key: _refreshTokenKey);
     if (refreshToken == null || refreshToken.isEmpty) {
       return false;
     }
 
-    final token = await _refreshAccessToken(refreshToken);
-    if (token == null || token.isEmpty) {
-      await _clearTokens();
-      return false;
-    }
-
-    return true;
+    // A rejected refresh has already cleared the stored session.
+    return await refreshSession() != RefreshOutcome.rejected;
   }
 
   /// Fetches the current profile from the API and refreshes the cached user.
@@ -521,29 +557,83 @@ class AuthService {
     await prefs.remove(_userKey);
   }
 
-  Future<String?> _refreshAccessToken(String refreshToken) async {
+  /// Exchanges the stored refresh token for new tokens. Concurrent calls
+  /// share one request (see [_refreshInFlight]).
+  Future<RefreshOutcome> refreshSession() {
+    return _refreshInFlight ??=
+        _doRefresh().whenComplete(() => _refreshInFlight = null);
+  }
+
+  Future<RefreshOutcome> _doRefresh() async {
+    final refreshToken = await _secureStorage.read(key: _refreshTokenKey);
+    if (refreshToken == null || refreshToken.isEmpty) {
+      return RefreshOutcome.rejected;
+    }
+
+    final http.Response response;
     try {
-      final response = await _client.post(
+      response = await _client.post(
         Uri.parse('$baseUrl/auth/refresh'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'refresh_token': refreshToken}),
       );
+    } catch (_) {
+      return RefreshOutcome.unavailable;
+    }
 
-      if (response.statusCode != 200 && response.statusCode != 201) {
-        return null;
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      // Another AuthService (or a previous app run) may have rotated the
+      // token in the meantime: the session is fine if a newer one is stored.
+      final stored = await _secureStorage.read(key: _refreshTokenKey);
+      if (stored != null && stored.isNotEmpty && stored != refreshToken) {
+        return RefreshOutcome.refreshed;
       }
+      // Drop it now: sending a refused token again would look like token
+      // theft to the server, which then revokes the user's other sessions.
+      await _clearTokens();
+      return RefreshOutcome.rejected;
+    }
 
+    if (response.statusCode != 200 && response.statusCode != 201) {
+      return RefreshOutcome.unavailable;
+    }
+
+    try {
       final data = _decodeResponseMap(response.body);
       final accessToken =
           _extractToken(data, ['access_token', 'accessToken', 'token']);
-      if (accessToken == null || accessToken.isEmpty) {
-        return null;
+      if (accessToken == null) {
+        return RefreshOutcome.unavailable;
       }
-
-      await _saveTokens(accessToken, refreshToken);
-      return accessToken;
+      // The server sends a new refresh token when rotation is on; the one
+      // just used is revoked. Without rotation it keeps the old one.
+      final newRefreshToken =
+          _extractToken(data, ['refresh_token', 'refreshToken']) ??
+              refreshToken;
+      await _saveTokens(accessToken, newRefreshToken);
+      return RefreshOutcome.refreshed;
     } catch (_) {
-      return null;
+      return RefreshOutcome.unavailable;
+    }
+  }
+
+  /// True when [token] is a JWT whose `exp` falls within [margin] from now.
+  /// Anything that cannot be decoded is treated as still valid: the server
+  /// has the last word with a 401.
+  static bool _expiresWithin(String token, Duration margin) {
+    final parts = token.split('.');
+    if (parts.length != 3) return false;
+    try {
+      final payload = jsonDecode(
+        utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+      );
+      final exp = payload is Map ? payload['exp'] : null;
+      if (exp is! num) return false;
+      final expiry =
+          DateTime.fromMillisecondsSinceEpoch((exp * 1000).round());
+      return DateTime.now().add(margin).isAfter(expiry);
+    } catch (_) {
+      return false;
     }
   }
 
