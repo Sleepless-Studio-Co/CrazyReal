@@ -31,6 +31,14 @@ export class ChatService {
     return participations.map((p) => p.conversationId);
   }
 
+  async getParticipantIds(conversationId: number): Promise<number[]> {
+    const participants = await this.prisma.participant.findMany({
+      where: { conversationId },
+      select: { userId: true },
+    });
+    return participants.map((p) => p.userId);
+  }
+
   async isParticipant(
     conversationId: number,
     userId: number,

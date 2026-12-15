@@ -1,27 +1,41 @@
-import 'dotenv/config';
-import { WebSocketGateway, WebSocketServer, SubscribeMessage, MessageBody, ConnectedSocket, OnGatewayConnection } from '@nestjs/websockets';
+import {
+  WebSocketGateway,
+  WebSocketServer,
+  SubscribeMessage,
+  MessageBody,
+  ConnectedSocket,
+  OnGatewayConnection,
+} from '@nestjs/websockets';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { Server, Socket } from 'socket.io';
 import { ChatService } from './chat.service';
 import { JWT_CONFIG_KEYS } from '../auth/jwt.config';
-import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import type { ValidatedUser } from '../auth/interfaces/auth-user.interface';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  authenticateSocket,
+  extractSocketToken,
+  userRoom,
+} from '../auth/ws-auth';
+import { corsOrigins } from '../config/cors';
 
-// Les clients mobiles natifs ne sont pas concernés par CORS ; cette restriction
-// protège uniquement les clients web (Flutter Web) du gateway temps réel.
-// Note : le middleware `cors` traite `origin: false` comme "pas de restriction"
-// (il ajoute `Access-Control-Allow-Origin: *`), donc on retombe sur `true`
-// (même comportement que le CORS REST dans main.ts) quand la variable n'est pas définie.
-const allowedOrigins = process.env.CHAT_CORS_ORIGIN
-  ? process.env.CHAT_CORS_ORIGIN.split(',').map((origin) => origin.trim())
-  : true;
+type ChatSocketData = { user?: ValidatedUser };
 
 // pingInterval/pingTimeout courts : sur réseau mobile/émulateur le websocket
 // peut mourir silencieusement ; on veut détecter la coupure en ~15 s (et non
 // ~70 s) pour reconnecter et re-synchroniser vite.
-@WebSocketGateway({ namespace: '/chat', cors: { origin: allowedOrigins }, pingTimeout: 10000, pingInterval: 5000 })
+//
+// Les messages et événements de frappe partent vers la room personnelle
+// (`user:<id>`) de chaque participant ACTUEL, lu en base à chaque envoi : un
+// membre retiré ou parti ne reçoit plus rien, même si son socket est resté
+// connecté, et un groupe créé après la connexion est couvert sans joinRoom.
+@WebSocketGateway({
+  namespace: '/chat',
+  cors: { origin: corsOrigins() },
+  pingTimeout: 10000,
+  pingInterval: 5000,
+})
 export class ChatGateway implements OnGatewayConnection {
   constructor(
     private readonly chatService: ChatService,
@@ -34,120 +48,132 @@ export class ChatGateway implements OnGatewayConnection {
   server: Server;
 
   async handleConnection(client: Socket) {
-    const token = this.extractToken(client);
-    if (!token) {
-      console.warn(`[ws-auth] Connexion WebSocket ${client.id} refusée : aucun token fourni.`);
-      client.disconnect();
+    // Vérifie le token, l'existence du compte (ni supprimé ni banni) et
+    // déconnecte le socket à l'expiration du token : l'app se reconnecte
+    // avec un token rafraîchi.
+    const payload = await authenticateSocket(
+      client,
+      this.jwtService,
+      this.configService.getOrThrow<string>(JWT_CONFIG_KEYS.secret),
+      this.prisma,
+    );
+    if (!payload) {
+      console.warn(`[ws-auth] Connexion WebSocket ${client.id} refusée.`);
       return;
     }
 
-    try {
-      const payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
-        secret: this.configService.getOrThrow<string>(JWT_CONFIG_KEYS.secret),
-      });
-      const user = { userId: payload.sub, email: payload.email, username: payload.username } satisfies ValidatedUser;
-      client.data.user = user;
-
-      // Auto-join toutes les conversations de l'utilisateur dès la connexion, pour
-      // qu'il reçoive `newMessage` même sans avoir la conversation ouverte (liste,
-      // badges, notifications). `joinRoom` reste utile pour les conversations créées
-      // après la connexion.
-      const conversationIds = await this.chatService.getConversationIdsForUser(user.userId);
-      for (const id of conversationIds) {
-        client.join(id.toString());
-      }
-      console.log(`[chat] ${user.username} connecté (${client.id}) → ${conversationIds.length} conversations rejointes`);
-    } catch {
-      console.warn(`[ws-auth] Connexion WebSocket ${client.id} refusée : token invalide ou expiré.`);
-      client.disconnect();
-    }
+    const user = {
+      userId: payload.sub,
+      email: payload.email,
+      username: payload.username,
+    } satisfies ValidatedUser;
+    (client.data as ChatSocketData).user = user;
+    await client.join(userRoom(user.userId));
   }
 
+  /** Conservé pour les tests et la compatibilité ; voir extractSocketToken. */
   private extractToken(client: Socket): string | null {
-    const authHeader = client.handshake.headers?.authorization;
-    if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-      return authHeader.slice(7);
-    }
-
-    const authToken = client.handshake.auth?.token;
-    if (typeof authToken === 'string' && authToken.startsWith('Bearer ')) {
-      return authToken.slice(7);
-    }
-
-    if (typeof authToken === 'string' && authToken.length > 0) {
-      return authToken;
-    }
-
-    return null;
+    return extractSocketToken(client);
   }
 
   @SubscribeMessage('joinRoom')
-  async handleJoinRoom(@ConnectedSocket() client: Socket, @MessageBody() conversationId: number) {
-    const user = client.data.user as ValidatedUser | undefined;
+  async handleJoinRoom(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() conversationId: number,
+  ) {
+    const { user } = client.data as ChatSocketData;
     if (!user) {
       client.emit('joinRoomError', 'Non authentifié');
       return;
     }
 
-    const isParticipant = await this.chatService.isParticipant(conversationId, user.userId);
+    const isParticipant = await this.isParticipantSafe(
+      conversationId,
+      user.userId,
+    );
     if (!isParticipant) {
-      console.warn(`[chat] joinRoom refusé pour ${user.username} sur la conversation ${conversationId}`);
       client.emit('joinRoomError', 'Accès refusé à cette conversation');
       return;
     }
 
-    client.join(conversationId.toString());
+    // Plus besoin de rejoindre une room de conversation (diffusion par
+    // utilisateur) ; on garde l'accusé de réception attendu par l'app.
     client.emit('joinRoomSuccess', { conversationId });
-    console.log(`[chat] ${user.username} a rejoint la discussion ${conversationId}`);
   }
 
   @SubscribeMessage('typing')
-  async handleTyping(@ConnectedSocket() client: Socket, @MessageBody() conversationId: number) {
-    const user = client.data.user as ValidatedUser | undefined;
-    if (!user) return;
-
-    const isParticipant = await this.chatService.isParticipant(conversationId, user.userId);
-    if (!isParticipant) return;
-
-    client.to(conversationId.toString()).emit('userTyping', {
-      conversationId,
-      userId: user.userId,
-      username: user.username,
-    });
+  async handleTyping(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() conversationId: number,
+  ) {
+    await this.relayTyping(client, conversationId, 'userTyping');
   }
 
   @SubscribeMessage('stopTyping')
-  async handleStopTyping(@ConnectedSocket() client: Socket, @MessageBody() conversationId: number) {
-    const user = client.data.user as ValidatedUser | undefined;
+  async handleStopTyping(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() conversationId: number,
+  ) {
+    // Même contrôle d'appartenance que `typing` (n'importe qui pouvait
+    // l'envoyer dans n'importe quel groupe).
+    await this.relayTyping(client, conversationId, 'userStoppedTyping');
+  }
+
+  private async relayTyping(
+    client: Socket,
+    conversationId: number,
+    event: string,
+  ) {
+    const { user } = client.data as ChatSocketData;
     if (!user) return;
 
-    client.to(conversationId.toString()).emit('userStoppedTyping', {
+    const participantIds =
+      await this.chatService.getParticipantIds(conversationId);
+    if (!participantIds.includes(user.userId)) return;
+
+    const rooms = participantIds
+      .filter((id) => id !== user.userId)
+      .map(userRoom);
+    if (rooms.length === 0) return;
+
+    this.server.to(rooms).emit(event, {
       conversationId,
       userId: user.userId,
       username: user.username,
     });
   }
 
-  async broadcastNewMessage(conversationId: number, message: any) {
-    const room = conversationId.toString();
-    console.log(`[chat] broadcast newMessage → room ${room} messageId=${(message as any).id}`);
-    const sockets = await this.server.in(room).fetchSockets();
-    const userIds = sockets
-      .map((socket) => (socket.data.user as ValidatedUser | undefined)?.userId)
-      .filter((userId): userId is number => userId !== undefined);
+  private async isParticipantSafe(conversationId: unknown, userId: number) {
+    if (!Number.isInteger(conversationId)) return false;
+    return this.chatService.isParticipant(conversationId as number, userId);
+  }
+
+  /**
+   * Envoie le message à tous les participants actuels. Ceux qui ont coupé les
+   * notifications de groupe le reçoivent quand même (sinon leur écran de
+   * discussion ne se met plus à jour), avec `silent: true` pour que l'app
+   * n'affiche pas de notification.
+   */
+  async broadcastNewMessage(conversationId: number, message: object) {
+    const participantIds =
+      await this.chatService.getParticipantIds(conversationId);
+    if (participantIds.length === 0) return;
+
     const enabledUsers = await this.prisma.user.findMany({
-      where: {
-        id: { in: userIds },
-        notifyGroupMessages: true,
-      },
+      where: { id: { in: participantIds }, notifyGroupMessages: true },
       select: { id: true },
     });
     const enabledIds = new Set(enabledUsers.map((user) => user.id));
-    for (const socket of sockets) {
-      const userId = (socket.data.user as ValidatedUser | undefined)?.userId;
-      if (userId !== undefined && enabledIds.has(userId)) {
-        socket.emit('newMessage', message);
-      }
+
+    const loud = participantIds
+      .filter((id) => enabledIds.has(id))
+      .map(userRoom);
+    const silent = participantIds
+      .filter((id) => !enabledIds.has(id))
+      .map(userRoom);
+    if (loud.length > 0) this.server.to(loud).emit('newMessage', message);
+    if (silent.length > 0) {
+      this.server.to(silent).emit('newMessage', { ...message, silent: true });
     }
   }
 }
