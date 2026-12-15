@@ -559,21 +559,43 @@ export class AppController {
           challengeId: challenge.id,
           userId: user.userId,
         },
-        include: postIncludeWithUpvotes(user.userId),
+        include: {
+          ...postIncludeWithUpvotes(user.userId),
+          user: {
+            select: {
+              id: true,
+              username: true,
+              avatarUrl: true,
+              avatarKey: true,
+              isPrivate: true,
+            },
+          },
+        },
       });
 
-      const formattedPost = formatPostWithUpvotes(post, user.userId);
+      const { isPrivate: authorIsPrivate, ...author } = post.user;
+      const formattedPost = formatPostWithUpvotes(
+        { ...post, user: author },
+        user.userId,
+      );
       // Le feed global temps réel ne reçoit que les posts globaux ; les posts de
-    // défis de groupe restent dans le feed privé du groupe (rafraîchi au pull).
+      // défis de groupe restent dans le feed privé du groupe (rafraîchi au pull).
+      // Seules les personnes autorisées à voir le post le reçoivent.
       if (challenge.conversationId == null && challenge.latitude == null) {
-      this.feedGateway.broadcastNewPost(formattedPost);
-      console.log('[posts] created', post.id, file.filename, mediaType);
+        void this.feedGateway
+          .broadcastNewPost(formattedPost, {
+            id: user.userId,
+            isPrivate: authorIsPrivate,
+          })
+          .catch(() => undefined);
       }
 
       return formattedPost;
     } catch (error) {
       await fs.unlink(file.path).catch(() => undefined);
-      console.error('[posts] upload failed', error);
+      if (!(error instanceof HttpException)) {
+        console.error('[posts] upload failed', error);
+      }
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'

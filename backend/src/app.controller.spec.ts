@@ -74,7 +74,7 @@ describe('AppController', () => {
       },
     };
     feedGateway = {
-      broadcastNewPost: jest.fn(),
+      broadcastNewPost: jest.fn().mockResolvedValue(undefined),
     };
 
     const app: TestingModule = await Test.createTestingModule({
@@ -192,6 +192,7 @@ describe('AppController', () => {
         photoUrl: 'http://localhost:3000/uploads/test-image.jpg',
         challengeId: 42,
         userId: 123,
+        user: author,
       });
       prismaService.post.findFirst.mockResolvedValue(null);
 
@@ -205,6 +206,32 @@ describe('AppController', () => {
           }),
         }),
       );
+      // Realtime delivery is audience-aware: it needs the author's privacy.
+      expect(feedGateway.broadcastNewPost).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 1, user: expect.not.objectContaining({ isPrivate: false }) }),
+        { id: 123, isPrivate: false },
+      );
+    });
+
+    it('rejects a file whose content is not an image (415)', async () => {
+      const now = new Date();
+      prismaService.challenge.findMany.mockResolvedValue([
+        { id: 42, date: new Date(now.getTime() - 3600 * 1000), type: 'WEEKLY_A', isActive: true },
+      ]);
+      prismaService.post.findFirst.mockResolvedValue(null);
+      const path = join(tmp, 'evil.jpg');
+      writeFileSync(path, '<html><script>alert(1)</script></html>');
+      const file = {
+        filename: 'evil.jpg',
+        originalname: 'evil.jpg',
+        mimetype: 'image/jpeg',
+        path,
+      } as Express.Multer.File;
+
+      await expect(
+        appController.uploadPhoto(file, { userId: 123, email: 'e', username: 'u' }),
+      ).rejects.toMatchObject({ status: 415 });
+      expect(prismaService.post.create).not.toHaveBeenCalled();
     });
 
     it('should post to an explicit group challenge when the user is a member', async () => {
@@ -230,6 +257,7 @@ describe('AppController', () => {
         photoUrl: '/uploads/test-image.jpg',
         challengeId: 77,
         userId: 123,
+        user: author,
       });
 
       await appController.uploadPhoto(file, user, '77');
