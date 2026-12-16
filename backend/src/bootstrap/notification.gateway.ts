@@ -13,10 +13,11 @@ import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from './push.service';
 import type { NotificationPreference } from './push.service';
+import { corsOrigins } from '../cors';
 
 @WebSocketGateway({
   namespace: '/notifications',
-  cors: { origin: '*' },
+  cors: { origin: corsOrigins },
 })
 @Injectable()
 export class NotificationGateway
